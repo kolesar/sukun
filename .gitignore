@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+*.swp
+
+# Swift Package Manager & Xcode
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.xcodeproj
+xcuserdata/
+Package.resolved
+
+# Local AI assistant metadata
+.agents/
+.gemini/

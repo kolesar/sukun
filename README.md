@@ -1,0 +1,266 @@
+<p align="center">
+  <img src="docs/logo.png" width="110" alt="Sukun App Icon" />
+</p>
+
+<h1 align="center">Sukun</h1>
+
+<p align="center">
+  <em>Calm posture, clear vision, protected flow, and Prayer First scheduling for macOS.</em>
+</p>
+
+<p align="center">
+  <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-26.0%2B-0A84FF?logo=apple&logoColor=white" alt="Platform" /></a>
+  <a href="https://swift.org/"><img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white" alt="Swift" /></a>
+  <a href="#build--run"><img src="https://img.shields.io/badge/Swift%20Testing-34%20passing-34C759" alt="Tests" /></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License" /></a>
+</p>
+
+An intelligent, privacy-first macOS menu bar wellness assistant that protects your **posture**, **vision**, **deep-work flow**, and optional **daily prayer schedule**—built natively with SwiftUI, AppKit, and Apple's on-device `FoundationModels`.
+
+### Why *Sukun*?
+
+*Sukun* (سكون) is Arabic for stillness, tranquility, and a calm resting pause. Long hours at a screen easily pull us into tense, uninterrupted tunnel vision—so **Sukun** is built around intentional pauses that care for your spine, eyes, and breath without breaking your best work. By listening to meetings, typing flow, and prayer windows first, it brings quiet rhythm rather than noisy interruptions.
+
+---
+
+## Screenshots
+
+### Menu Bar Popover & Floating Corner HUDs
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/popover.png" alt="Slim Menu Bar Popover" width="320" />
+      <br />
+      <strong>Slim Menu Bar Popover</strong>
+      <br />
+      <sub>Glanceable break countdown, sitting-bout meter, compact Prayer First status, 1-click actions, and quick Coach chips</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/floating-huds.png" alt="Floating Liquid Glass HUDs" width="340" />
+      <br />
+      <strong>Tier-1 Floating Liquid Glass HUDs</strong>
+      <br />
+      <sub>Non-activating corner cards for upcoming Prayer First windows and stretch breaks—cleanly stacked with hover-to-pause and snooze controls</sub>
+    </td>
+  </tr>
+</table>
+
+### Calm Full-Screen Break Overlay
+
+<p align="center">
+  <img src="docs/screenshots/overlay.png" alt="Tier-2 Calm Full-Screen Break Overlay" width="760" />
+  <br />
+  <strong>Tier-2 Restorative Full-Screen Overlay</strong>
+  <br />
+  <sub>Low-cognitive-load break sanctuary with breath-synced posture silhouette, distance-readable step cue, optional breath-paired Dhikr card, and auto-fading controls</sub>
+</p>
+
+### Dedicated Settings & Wellness Dashboard
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/insights.png" alt="Calm Insights & On-Device Break Coach" width="420" />
+      <br />
+      <strong>Calm Insights &amp; On-Device Break Coach</strong>
+      <br />
+      <sub>Anti-guilt 7/30-day rolling rhythm, sitting-bout health (&lt;30m / 30–60m / 60m+), body region balance, private prayer rhythm, and streaming local AI coach</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/exercises.png" alt="Exercise Library" width="420" />
+      <br />
+      <strong>Evidence-Based Exercise Library</strong>
+      <br />
+      <sub>Browse all 13 stretches &amp; eye resets by body region with live animated posture previews, guided steps, safety cues, and scientific citations</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/prayer-first.png" alt="Prayer First Settings" width="420" />
+      <br />
+      <strong>Prayer First (Vaktija.ba / Vaktija.eu / AlAdhan)</strong>
+      <br />
+      <sub>6,600+ European &amp; Bosnian Takvim locations, custom seasonal Jamaat rules with Takvim clamping, adaptive alerts, and multi-language Dhikr</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/smart-audio.png" alt="Smart Delivery, Audio & Contextual Adaptation" width="420" />
+      <br />
+      <strong>Smart Delivery, Audio &amp; Adaptation</strong>
+      <br />
+      <sub>Gentle corner-card delivery with live previews, typing-lull protection, synthesized chimes, breathing pacer, and contextual bandit insights</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/calendars.png" alt="Local Context Sensors, Apple Calendar & Microsoft 365" width="460" />
+      <br />
+      <strong>Local Context Sensors &amp; Calendar Presence</strong>
+      <br />
+      <sub>Hardware mic/cam detection, Focus status, zero-config Apple Calendar (iCloud, Google &amp; Exchange), and optional Microsoft 365 &amp; live Teams presence</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Core Features
+
+### Ergonomics, Vision & Flow Protection
+- **Context-Aware Engine (`ContextEngine`)**: Detects work start on first input, credits natural away breaks (stepping away resets posture and eye timers), and defers interruptions during active mic/camera calls, full-screen presentations, macOS Focus / Do Not Disturb, or active typing bursts.
+- **Calm 2-Tier Liquid Glass Delivery**:
+  - **Tier 1 (`FloatingNudgeView`)**: Starts as a quiet, non-activating corner card showing body region, duration, posture (`Seated` / `Standing`), and snooze (`5m` / `15m`) options. Never hijacks your screen by default (`"Whenever you're ready"`), with optional auto-escalation that **pauses on hover**. Clicking **Start Now** opens the exact exercise shown on the card.
+  - **Tier 2 (`OverlayView`)**: A serene multi-display full-screen break overlay designed around 3 quiet focal points—breath-synced posture silhouette, single distance-readable step cue, and an optional contemplative slot (breath-synced Dhikr or brief safety cue)—with auto-fading chrome, breathing pacer (**4-4-6 Resonance** or **Physiological Sigh**), calm timer mode, and optional eyes-free voice cues.
+- **Evidence-Based Movement Library (`ExerciseLibrary` & `ExerciseLibraryView`)**: 12 physical-therapy desk stretches targeting neck, shoulders, thoracic spine, wrists/median nerve, hips, and calves plus the **20-20-20** eye reset and 2-hour continuous sitting circulation walks—browsable anytime with live posture animations and ergonomic science citations.
+- **Anti-Guilt Insights (`InsightsView` & `DailyHistoryStore`)**: 7-day and 30-day rolling consistency (*"No streaks · Rest days count"*), sitting-bout health distribution (`<30m`, `30–60m`, `60m+`), body region balance with 1-click targeted stretches, and a private, non-gamified 7-day prayer rhythm view.
+- **Multi-Turn Streaming On-Device AI Coach (`BreakCoachService`)**: Uses Apple's on-device `FoundationModels` (`SystemLanguageModel`) with live tool-calling (query schedule, check stats, update focus note, pause reminders, inspect next prayer, or start a targeted stretch), daily reflections, and local calendar event classification—with deterministic rule-based fallbacks when unavailable.
+- **Contextual Bandit Adaptation (`AdaptationProfile`)**: Learns your preferred break rhythm across time of day, active work mode, and exercise affinity privately on-device.
+- **Zero-Config Calendars & Presence**: Native **Apple Calendar (`EventKit`)** automatically reads iCloud, Google, and Exchange calendars synced in macOS Internet Accounts with zero OAuth setup—plus optional **Microsoft 365 & Live Teams Presence** (OAuth2 PKCE + CSRF state validation, MDM/Company Portal SSO awareness).
+- **Lightweight 3-Step Onboarding (`OnboardingView`)**: Welcomes new users with calm defaults across work rhythm, optional Prayer First setup, Apple Calendar access, and Launch at Login (`SMAppService`).
+- **Siri & Shortcuts (`SukunAppIntents`)**: Start stretches, pause breaks, or check posture telemetry via macOS Shortcuts and Siri.
+
+### Prayer First (Optional Salah & Dhikr Companion)
+Designed to prioritize obligatory prayers ahead of desk breaks while respecting meetings, typing flow, and authentic jurisprudence rules:
+
+- **Multiple Schedule Providers (`PrayerScheduleProvider` Strategy + `PrayerTimesService` Facade)**:
+  - **Vaktija.ba (`VaktijaBAProvider`)**: Official Takvim prayer times for **117 cities** across Bosnia & Herzegovina and Sandžak, cached monthly to disk.
+  - **Vaktija.eu (`VaktijaEUProvider`)**: Official European Takvim & Islamic community prayer times across **6,600+ cities in 26 European countries** (Germany, Austria, Switzerland, Sweden, France, Netherlands, Luxembourg, etc.) with country filter and diacritic/alias search.
+  - **AlAdhan API (`AlAdhanProvider`)**: Global prayer schedules supporting Diyanet, Muslim World League (MWL), ISNA, Egyptian, Umm Al-Qura, Karachi, MUIS, Kuwait, Qatar, Tehran, and Moonsighting Committee calculation methods, plus Standard and Hanafi Asr schools.
+  - **Offline Astronomical Calculator (`AstronomicalPrayerCalculator`)**: Zero-dependency Jean Meeus solar engine with high-latitude twilight adjustments (Middle of the Night, Seventh of the Night, Twilight Angle).
+- **Custom Per-Prayer Scheduling Rules (`PrayerScheduleEngine`)**:
+  - Configure per-prayer rules such as seasonal fixed times (e.g., Bosnian Jamaat preset: **Dhuhr at 13:30 summer / 12:30 winter**) or sunrise-relative offsets (e.g., **Fajr 30 min before sunrise**).
+  - **Safety Clamping**: Ensures a custom time never triggers earlier than the valid Takvim/astronomical start time.
+- **Smart, Adaptive Prayer Alerts**:
+  - Waits for a natural typing pause (`waitForInputLullSeconds`) before presenting non-urgent reminders.
+  - Delivers quiet banners without chimes during calls, screen sharing, or Focus—escalating audibly only when a prayer window is closing soon (`urgentWindowEndingMinutes`).
+  - Automatically defers desk stretches right before an upcoming prayer (`deferStretchMinutesBeforePrayer`).
+  - Interactive floating HUD (`PrayerNudgeView`) displaying the exact prayer start time pill (`HH:mm`), full prayer window (`Window HH:mm – HH:mm`), and **Mark Prayed**, **Pause 15m**, **5m** actions—cleanly stacked above stretch cards with zero overlap, paired with actionable `UNUserNotificationCenter` notifications.
+- **Optional Breath-Synced Dhikr During Stretch Breaks (`DhikrLibrary`)**:
+  - Toggleable contemplative card on the full-screen stretch overlay (`D` shortcut) and quick rotation (`Z` shortcut).
+  - Includes verified Arabic text, transliteration, authentic citation, breath-pairing cues, and translations in **English, Bosnian, German, Turkish, French, Indonesian, or Arabic Only**.
+
+---
+
+## Overlay Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Space` | Pause / resume current stretch timer |
+| `Return` / `Enter` | Complete break and reset sitting timer |
+| `N` or `→` | Switch to another stretch exercise |
+| `S` | Snooze break for 5 minutes |
+| `B` | Toggle breathing cadence (4-4-6 / Physiological Sigh) |
+| `V` | Toggle eyes-free voice cues |
+| `M` | Mute / unmute audio for current session |
+| `T` | Toggle calm timer mode (hide ticking seconds) |
+| `D` | Show / hide optional Dhikr card |
+| `Z` | Cycle to next Dhikr entry |
+| `Esc` / `⌘W` / `⌘.` | Dismiss / skip break overlay |
+| `⌘,` | Open Settings & Insights window |
+| `⌘Q` | Quit Sukun |
+
+---
+
+## Requirements
+
+- **macOS 26.0+**
+- **Xcode 26+** / **Swift 6.2+**
+
+---
+
+## Build & Run
+
+```bash
+# Compile package targets
+swift build
+
+# Run unit tests (Swift Testing — 34 tests)
+swift test
+
+# Build signed app bundle at build/Sukun.app (with AppIcon.icns)
+./scripts/build-app.sh
+
+# Launch the menu bar app
+open build/Sukun.app
+
+# Or open in Xcode (⌘R to run)
+open Package.swift
+```
+
+---
+
+## Architecture
+
+```text
+Resources/
+└── AppIcon.icns                     # Liquid Glass macOS icon compiled for Sukun.app
+
+Sources/SukunCore/
+├── Audio/          # SoundCueService (in-memory synthesized chimes + system sounds)
+├── Context/        # ContextEngine, HIDActivityProbe, MediaActivityProbe, FocusStatusProbe,
+│                   # WorkContextProbe, ScheduleAnalyzer
+├── Integrations/   # OAuth2PKCEClient, KeychainStore, EventKitCalendarService,
+│                   # MicrosoftGraphAuth, MicrosoftGraphService, SSOConfiguration
+├── Intelligence/   # BreakCoachService (FoundationModels streaming + tools), AdaptationProfile
+├── Models/         # ErgonomicModels (incl. DailyHistoryStore), ExerciseLibrary, ContextModels
+└── Prayer/         # PrayerModels, PrayerScheduleProvider, VaktijaBAProvider, VaktijaEUProvider,
+                    # AlAdhanProvider, PrayerTimesService, AstronomicalPrayerCalculator,
+                    # PrayerScheduleEngine, DhikrLibrary
+
+Sources/Sukun/
+├── App.swift                        # @main SukunApp & slim AppDelegate lifecycle adapter
+├── Coordinators/
+│   ├── PersistenceStore.swift       # ErgonomicPersistence protocol + UserDefaultsPersistenceStore
+│   ├── PrayerCoordinator.swift      # Prayer First schedules, location catalogs, Dhikr & alerts
+│   ├── IntegrationCoordinator.swift # Apple Calendar, M365/Teams, Focus & schedule insights
+│   └── AppCoordinator.swift         # Composed domain orchestrator & coach session bridge
+├── UI/
+│   └── WindowManager.swift          # Status item, popover, Dashboard & Onboarding windows, HUDs & overlays
+├── Views/
+│   ├── OnboardingView.swift         # 3-step first-run setup guide with calm defaults
+│   └── Settings/
+│       ├── SukunDashboardView.swift # Dedicated NavigationSplitView Settings & Insights window
+│       ├── InsightsView.swift       # 7/30-day rolling rhythm, sitting bouts, prayer rhythm & AI chat
+│       ├── GeneralSettingsTabView.swift # Break rhythm, work hours & Launch at Login
+│       ├── PrayerFirstTabView.swift # Takvim/AlAdhan providers, custom rules & Dhikr settings
+│       ├── SmartAudioTabView.swift  # Gentle delivery, HUD previews, audio, breathing & bandit view
+│       ├── CalendarsTabView.swift   # Local sensors, zero-config Apple Calendar & M365 SSO
+│       ├── ExerciseLibraryView.swift # Categorized exercise browser, live animations & science notes
+│       └── SettingsComponents.swift # KeyPath binding helper, cached formatters & badges
+├── SettingsView.swift               # Slim 360×460 menu-bar popover
+├── FloatingNudgeView.swift          # Tier-1 Liquid Glass stretch & 20-20-20 floating HUD
+├── PrayerNudgeView.swift            # Floating Prayer First HUD (stacked above stretch HUD)
+├── OverlayView.swift                # Tier-2 calm full-screen stretch overlay & Dhikr card
+├── ExerciseAnimationView.swift      # Breath-synced posture silhouette animations
+├── NotificationManager.swift        # Actionable UNUserNotificationCenter alerts
+└── SukunAppIntents.swift            # Siri & Shortcuts AppIntents
+
+Tests/SukunTests/
+├── ContextEngineTests.swift
+├── ExerciseAndIntegrationTests.swift
+└── PrayerAndDhikrTests.swift
+```
+
+---
+
+## Privacy & Security
+
+- **100% Local Context Sensing**: HID idle timing, active mic/camera state, Focus mode, rolling 30-day wellness history, and private prayer rhythm stay strictly on your Mac—no analytics or telemetry ever leave your device.
+- **On-Device Intelligence**: `FoundationModels` coaching, daily reflections, and calendar event classification run locally on Apple Silicon.
+- **Secure Credentials**: Optional Microsoft 365 / Teams integration uses **OAuth2 PKCE + CSRF state verification** with tokens stored in the **macOS Keychain**.
+
+---
+
+## Contributing
+
+Contributions are warmly welcomed! All Swift code, comments, identifiers, and documentation in this repository must remain strictly in **English**.
+
+- **Add Exercises**: Extend `ExerciseLibrary.exercises` in [ExerciseLibrary.swift](Sources/SukunCore/Models/ExerciseLibrary.swift).
+- **Add Dhikr Entries or Languages**: Extend `DhikrLanguage` in [PrayerModels.swift](Sources/SukunCore/Prayer/PrayerModels.swift) and add verified texts/translations in [DhikrLibrary.swift](Sources/SukunCore/Prayer/DhikrLibrary.swift).
+- **Add Prayer Schedule Providers**: Implement `PrayerScheduleProvider` in [PrayerScheduleProvider.swift](Sources/SukunCore/Prayer/PrayerScheduleProvider.swift), register it in [PrayerTimesService.swift](Sources/SukunCore/Prayer/PrayerTimesService.swift), and add unit tests in `Tests/SukunTests/`.
+
+---
+
+## License
+
+MIT — see [Package.swift](Package.swift) for target configuration.

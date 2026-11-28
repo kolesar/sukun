@@ -1,0 +1,808 @@
+import AppKit
+import SukunCore
+import SwiftUI
+
+// MARK: - Window Subclasses
+
+final class OverlayWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    var onDismiss: (() -> Void)?
+    var onQuit: (() -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if handleEscapeOrCommandShortcut(event) { return }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleEscapeOrCommandShortcut(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onDismiss?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private func handleEscapeOrCommandShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        if event.keyCode == 53 {
+            onDismiss?()
+            return true
+        }
+        if event.modifierFlags.contains(.command),
+           let chars = event.charactersIgnoringModifiers?.lowercased() {
+            if chars == "w" || chars == "." {
+                onDismiss?()
+                return true
+            } else if chars == "q" {
+                if let onQuit {
+                    onQuit()
+                } else {
+                    NSApp.terminate(nil)
+                }
+                return true
+            }
+        }
+        return false
+    }
+}
+
+final class NudgePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+// MARK: - Window & Presentation Manager (SRP)
+
+/// Owns the macOS status bar item, slim menu-bar popover, dedicated Settings/Dashboard window,
+/// first-run onboarding window, floating HUD panels, multi-monitor overlay windows,
+/// and keyboard shortcut routing cleanly separated from domain coordination.
+@MainActor
+final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
+    private unowned let coordinator: AppCoordinator
+
+    private var statusItem: NSStatusItem!
+    private var popover: NSPopover!
+    private var popoverHostingController: NSHostingController<SettingsView>!
+    private var popoverGlobalMouseMonitor: Any?
+    private var popoverLocalEventMonitor: Any?
+
+    private let dashboardRouter = DashboardRouter()
+    private var dashboardWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
+
+    private var nudgePanel: NudgePanel?
+    private var prayerNudgePanel: NudgePanel?
+    private var overlayWindows: [NSWindow] = []
+    private weak var interactiveOverlayWindow: OverlayWindow?
+    private var currentOverlayRecommendation: BreakRecommendation?
+    private var currentOverlaySession: OverlaySessionState?
+    private var escapeMonitor: Any?
+    private var overlayFailsafeTimer: Timer?
+
+    var isOverlayVisible: Bool {
+        !overlayWindows.isEmpty
+    }
+
+    init(coordinator: AppCoordinator) {
+        self.coordinator = coordinator
+        super.init()
+    }
+
+    // MARK: - Lifecycle Setup
+
+    func installStatusBarAndPopover() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.autosaveName = "SukunStatusItem"
+        if let button = statusItem.button {
+            button.image = statusSymbolImage(named: "figure.walk")
+            button.imagePosition = .imageOnly
+            button.imageScaling = .scaleProportionallyDown
+            button.action = #selector(togglePopover)
+            button.target = self
+        }
+
+        let hostingController = NSHostingController(
+            rootView: SettingsView(coordinator: coordinator) { [weak self] section in
+                self?.openDashboardWindow(section: section)
+            }
+        )
+        // Disable SwiftUI->AppKit min/intrinsic/max constraint propagation so dynamic
+        // content never fights NSPopover.contentSize or clips/freezes.
+        hostingController.sizingOptions = []
+        hostingController.preferredContentSize = SettingsLayout.popoverSize
+        popoverHostingController = hostingController
+
+        popover = NSPopover()
+        popover.contentSize = SettingsLayout.popoverSize
+        popover.behavior = .applicationDefined
+        popover.animates = false
+        popover.delegate = self
+        popover.contentViewController = hostingController
+    }
+
+    func tearDown() {
+        closePopover()
+        dashboardWindow?.close()
+        dashboardWindow = nil
+        onboardingWindow?.close()
+        onboardingWindow = nil
+        dismissNudgeHUD()
+        dismissPrayerHUD()
+        dismissOverlay()
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+        }
+    }
+
+    // MARK: - Dedicated Settings / Dashboard & Onboarding Windows
+
+    func openDashboardWindow(section: DashboardSection = .general) {
+        closePopover()
+        dashboardRouter.selectedSection = section
+
+        if let existing = dashboardWindow {
+            NSApp.setActivationPolicy(.regular)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let rootView = SukunDashboardView(
+            coordinator: coordinator,
+            router: dashboardRouter,
+            onReplayOnboarding: { [weak self] in
+                self?.showOnboardingWindow()
+            }
+        )
+        let hostingController = NSHostingController(rootView: rootView)
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = "Sukun Settings & Insights"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 840, height: 640))
+        window.minSize = NSSize(width: 740, height: 540)
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        dashboardWindow = window
+
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func showOnboardingWindow() {
+        closePopover()
+        if let existing = onboardingWindow {
+            NSApp.setActivationPolicy(.regular)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let rootView = OnboardingView(coordinator: coordinator) { [weak self] in
+            self?.onboardingWindow?.close()
+            self?.onboardingWindow = nil
+            self?.restoreAccessoryPolicyIfAppropriate()
+        }
+        let hostingController = NSHostingController(rootView: rootView)
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = "Welcome to Sukun"
+        window.styleMask = [.titled, .closable]
+        window.setContentSize(NSSize(width: 500, height: 460))
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        onboardingWindow = window
+
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        let closingWindow = notification.object as? NSWindow
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if closingWindow === self.onboardingWindow {
+                self.onboardingWindow = nil
+                if !self.coordinator.preferences.hasCompletedOnboarding {
+                    self.coordinator.updatePreferences { $0.hasCompletedOnboarding = true }
+                }
+            }
+            // Defer policy check one runloop tick so window.isVisible updates first
+            DispatchQueue.main.async { [weak self] in
+                self?.restoreAccessoryPolicyIfAppropriate()
+            }
+        }
+    }
+
+    private func restoreAccessoryPolicyIfAppropriate() {
+        let hasVisibleStandardWindow =
+            (dashboardWindow?.isVisible == true)
+            || (onboardingWindow?.isVisible == true)
+            || !overlayWindows.isEmpty
+        if !hasVisibleStandardWindow {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    // MARK: - Slim Menu-Bar Popover
+
+    @objc func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            closePopover()
+        } else {
+            showPopover(relativeTo: button)
+        }
+    }
+
+    private func showPopover(relativeTo button: NSStatusBarButton) {
+        popoverHostingController.preferredContentSize = SettingsLayout.popoverSize
+        popover.contentSize = SettingsLayout.popoverSize
+        installPopoverDismissMonitors()
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func closePopover() {
+        removePopoverDismissMonitors()
+        if popover?.isShown == true {
+            popover.performClose(nil)
+        }
+    }
+
+    nonisolated func popoverDidClose(_ notification: Notification) {
+        Task { @MainActor [weak self] in
+            self?.removePopoverDismissMonitors()
+        }
+    }
+
+    private func installPopoverDismissMonitors() {
+        removePopoverDismissMonitors()
+
+        popoverGlobalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopover()
+            }
+        }
+
+        popoverLocalEventMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown]
+        ) { [weak self] event in
+            guard let self, self.popover?.isShown == true else { return event }
+
+            if event.type == .keyDown {
+                if event.keyCode == 53,
+                   let popoverWindow = self.popover.contentViewController?.view.window,
+                   NSApp.keyWindow === popoverWindow {
+                    self.closePopover()
+                    return nil
+                }
+                if event.modifierFlags.contains(.command),
+                   event.charactersIgnoringModifiers == "," {
+                    self.openDashboardWindow(section: .general)
+                    return nil
+                }
+                return event
+            }
+
+            let popoverWindow = self.popover.contentViewController?.view.window
+            let statusWindow = self.statusItem.button?.window
+            if let eventWindow = event.window,
+               eventWindow !== popoverWindow,
+               eventWindow !== statusWindow,
+               !eventWindow.className.contains("Menu") {
+                self.closePopover()
+            }
+            return event
+        }
+    }
+
+    private func removePopoverDismissMonitors() {
+        if let monitor = popoverGlobalMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverGlobalMouseMonitor = nil
+        }
+        if let monitor = popoverLocalEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverLocalEventMonitor = nil
+        }
+    }
+
+    func handleActiveAppResigned() {
+        closePopover()
+        guard !overlayWindows.isEmpty else { return }
+        let kind = currentOverlayRecommendation?.exercise.breakKind ?? .microStretch
+        coordinator.skipPendingBreak(kind: kind)
+    }
+
+    func handleMenuCloseCommand() {
+        if let kind = currentOverlayRecommendation?.exercise.breakKind {
+            coordinator.skipPendingBreak(kind: kind)
+        } else if dashboardWindow?.isKeyWindow == true {
+            dashboardWindow?.close()
+        } else if onboardingWindow?.isKeyWindow == true {
+            onboardingWindow?.close()
+        } else {
+            dismissNudgeHUD()
+            dismissOverlay()
+        }
+    }
+
+    // MARK: - Status Bar Telemetry Display
+
+    func updateStatusButton(
+        mode: ActivityMode,
+        secondsUntilStretch: TimeInterval,
+        prayerStatus: PrayerStatusSnapshot
+    ) {
+        guard let button = statusItem?.button else { return }
+        let symbolName: String
+        switch mode {
+        case .deferredInMeeting:
+            symbolName = "video.fill"
+        case .away:
+            symbolName = "figure.walk.arrival"
+        case .offDuty:
+            symbolName = "figure.stand"
+        case .nudgePending, .waitingForTypingLull, .inBreak:
+            symbolName = "figure.cooldown"
+        case .working:
+            symbolName = "figure.walk"
+        }
+        button.image = statusSymbolImage(named: symbolName)
+        let mins = max(0, Int(secondsUntilStretch / 60))
+        if coordinator.preferences.prayer.isEnabled,
+           let nextPrayer = prayerStatus.nextPrayer,
+           let untilPrayer = prayerStatus.timeUntilNextPrayer {
+            let pMins = max(0, Int(untilPrayer / 60))
+            let prayerText = pMins >= 60 ? "\(pMins / 60)h \(pMins % 60)m" : "\(pMins)m"
+            button.toolTip = "Sukun — \(mode.statusTitle) (stretch ~\(mins)m · \(nextPrayer.prayer.displayName) in \(prayerText))"
+        } else {
+            button.toolTip = "Sukun — \(mode.statusTitle) (next stretch ~\(mins)m)"
+        }
+    }
+
+    private func statusSymbolImage(named symbolName: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Sukun")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
+    }
+
+    // MARK: - Floating Nudge HUDs (DRY Builder)
+
+    func showNudgeHUD(kind: BreakKind, recommendation: BreakRecommendation, reason: String) {
+        dismissNudgeHUD()
+        guard overlayWindows.isEmpty else { return }
+
+        let view = FloatingNudgeView(
+            kind: kind,
+            recommendation: recommendation,
+            reason: reason,
+            autoEscalateSeconds: coordinator.preferences.nudgeAutoEscalateSeconds,
+            autoEscalates: coordinator.preferences.autoEscalateToFullScreen,
+            onStartNow: { [weak self] in
+                self?.dismissNudgeHUD()
+                self?.coordinator.startRecommendedBreak(recommendation)
+            },
+            onDoneEyeReset: { [weak self] in
+                self?.coordinator.completeBreak(exercise: ExerciseLibrary.eyeReset)
+            },
+            onSnooze: { [weak self] mins in
+                self?.coordinator.snooze(minutes: mins)
+            },
+            onSkip: { [weak self] in
+                self?.coordinator.skipPendingBreak(kind: kind)
+            }
+        )
+
+        nudgePanel = makeFloatingPanel(rootView: view, width: 368, minHeight: 160, bottomAnchorY: nil)
+    }
+
+    func dismissNudgeHUD() {
+        nudgePanel?.close()
+        nudgePanel = nil
+    }
+
+    func showPrayerHUD(event: PrayerNotificationEvent) {
+        dismissPrayerHUD()
+
+        let view = PrayerNudgeView(
+            event: event,
+            timeZone: coordinator.preferences.prayer.effectiveTimeZone,
+            onMarkPrayed: { [weak self] in
+                self?.coordinator.markPrayerCompleted(event.prayer)
+            },
+            onPauseStretches15m: { [weak self] in
+                self?.coordinator.pauseFor(minutes: 15)
+                self?.dismissPrayerHUD()
+            },
+            onSnooze5m: { [weak self] in
+                self?.coordinator.snoozePrayer(event.prayer, minutes: 5)
+            },
+            onDismiss: { [weak self] in
+                self?.dismissPrayerHUD()
+            }
+        )
+
+        let stackedBottomY = nudgePanel.map { $0.frame.maxY + 12 }
+        prayerNudgePanel = makeFloatingPanel(rootView: view, width: 376, minHeight: 170, bottomAnchorY: stackedBottomY)
+    }
+
+    func dismissPrayerHUD() {
+        prayerNudgePanel?.close()
+        prayerNudgePanel = nil
+    }
+
+    private func makeFloatingPanel<Content: View>(
+        rootView: Content,
+        width: CGFloat,
+        minHeight: CGFloat,
+        bottomAnchorY: CGFloat?
+    ) -> NudgePanel {
+        let hostingView = PassthroughHostingView(rootView: rootView)
+        // Measure intrinsic height at the exact fixed width so multi-line text never clips bottom actions.
+        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: 600)
+        hostingView.layoutSubtreeIfNeeded()
+        let fittedHeight = hostingView.fittingSize.height
+        let height = ceil(max(minHeight, fittedHeight))
+
+        let targetScreen = screenUnderMouseOrMain()
+        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let finalOriginY = bottomAnchorY ?? (visibleFrame.minY + 20)
+        let originX = visibleFrame.maxX - width - 20
+        let finalRect = NSRect(x: originX, y: finalOriginY, width: width, height: height)
+        let startRect = NSRect(x: originX, y: finalOriginY - 12, width: width, height: height)
+
+        let panel = NudgePanel(
+            contentRect: startRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+        panel.alphaValue = 0
+        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        panel.contentView = hostingView
+        panel.orderFrontRegardless()
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.24
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(finalRect, display: true)
+            panel.animator().alphaValue = 1.0
+        }
+
+        return panel
+    }
+
+    // MARK: - Full-Screen Overlay Windows
+
+    func showOverlay(recommendation: BreakRecommendation) {
+        dismissNudgeHUD()
+        closePopover()
+
+        currentOverlayRecommendation = recommendation
+
+        // Update existing overlay in-place when switching exercises ("Another") to avoid flicker
+        if !overlayWindows.isEmpty, let interactiveWindow = interactiveOverlayWindow {
+            let session = currentOverlaySession ?? makeOverlaySessionState()
+            session.isPaused = false
+            session.dhikrLanguage = coordinator.preferences.prayer.dhikrLanguage
+            currentOverlaySession = session
+            interactiveWindow.contentView = PassthroughHostingView(
+                rootView: makeOverlayView(recommendation: recommendation, animateEntrance: false, session: session)
+            )
+            interactiveWindow.makeKeyAndOrderFront(nil)
+            interactiveWindow.makeFirstResponder(interactiveWindow.contentView)
+            resetOverlayFailsafeTimer(for: recommendation)
+            return
+        }
+
+        let session = makeOverlaySessionState()
+        currentOverlaySession = session
+
+        NSApp.setActivationPolicy(.regular)
+
+        let interactiveScreen = screenUnderMouseOrMain()
+        var interactiveWindow: OverlayWindow?
+
+        for screen in NSScreen.screens {
+            let window = OverlayWindow(
+                contentRect: screen.frame,
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            window.level = .modalPanel
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.ignoresMouseEvents = false
+            window.hasShadow = false
+            window.isReleasedWhenClosed = false
+            window.onDismiss = { [weak self] in
+                let kind = self?.currentOverlayRecommendation?.exercise.breakKind ?? .microStretch
+                self?.coordinator.skipPendingBreak(kind: kind)
+            }
+            window.onQuit = {
+                NSApp.terminate(nil)
+            }
+
+            if screen == interactiveScreen {
+                interactiveWindow = window
+                interactiveOverlayWindow = window
+                window.contentView = PassthroughHostingView(
+                    rootView: makeOverlayView(recommendation: recommendation, animateEntrance: true, session: session)
+                )
+            } else {
+                window.contentView = PassthroughHostingView(
+                    rootView: BackdropView(
+                        breathCadence: session.breathCadence,
+                        onDismiss: { [weak self] in
+                            let kind = self?.currentOverlayRecommendation?.exercise.breakKind ?? .microStretch
+                            self?.coordinator.skipPendingBreak(kind: kind)
+                        }
+                    )
+                )
+            }
+
+            window.orderFront(nil)
+            overlayWindows.append(window)
+        }
+
+        interactiveWindow?.makeKeyAndOrderFront(nil)
+        if let interactiveWindow {
+            interactiveWindow.makeFirstResponder(interactiveWindow.contentView)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { [weak self, weak interactiveWindow] in
+            guard let self, !self.overlayWindows.isEmpty, let interactiveWindow else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            interactiveWindow.makeKeyAndOrderFront(nil)
+            interactiveWindow.makeFirstResponder(interactiveWindow.contentView)
+        }
+
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleOverlayKeyDown(event) ? nil : event
+        }
+
+        resetOverlayFailsafeTimer(for: recommendation)
+    }
+
+    func dismissOverlay() {
+        overlayFailsafeTimer?.invalidate()
+        overlayFailsafeTimer = nil
+        coordinator.stopOverlayAudio()
+        if let monitor = escapeMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeMonitor = nil
+        }
+        interactiveOverlayWindow = nil
+        currentOverlayRecommendation = nil
+        currentOverlaySession = nil
+        let windowsToClose = overlayWindows
+        overlayWindows.removeAll()
+        for window in windowsToClose {
+            window.close()
+        }
+        restoreAccessoryPolicyIfAppropriate()
+    }
+
+    // MARK: - Overlay Session & Shortcut Builders
+
+    private func makeOverlaySessionState() -> OverlaySessionState {
+        OverlaySessionState(
+            breathCadence: coordinator.preferences.breathCadence,
+            voiceCoachEnabled: coordinator.preferences.voiceCoachEnabled,
+            calmTimerMode: coordinator.preferences.calmTimerMode,
+            showDhikr: coordinator.preferences.prayer.showDhikrInStretchOverlay,
+            dhikrLanguage: coordinator.preferences.prayer.dhikrLanguage,
+            currentDhikr: coordinator.prayer.pickInitialOverlayDhikr(
+                mode: coordinator.preferences.prayer.dhikrRotationMode,
+                preferredCategories: coordinator.preferredDhikrCategories()
+            )
+        )
+    }
+
+    private func makeOverlayView(
+        recommendation: BreakRecommendation,
+        animateEntrance: Bool,
+        session: OverlaySessionState
+    ) -> OverlayView {
+        OverlayView(
+            recommendation: recommendation,
+            minHoldSeconds: coordinator.preferences.minHoldSeconds,
+            animateEntrance: animateEntrance,
+            session: session,
+            onComplete: { [weak self] in
+                self?.coordinator.completeBreak(exercise: recommendation.exercise)
+            },
+            onSkip: { [weak self] in
+                self?.coordinator.skipPendingBreak(kind: recommendation.exercise.breakKind)
+            },
+            onSnooze: { [weak self] mins in
+                self?.coordinator.snooze(minutes: mins)
+            },
+            onNext: { [weak self] in
+                self?.coordinator.requestAnotherExercise(currentExerciseID: recommendation.exercise.id)
+            },
+            onPhaseCue: { [weak self, weak session] phase, isInitial in
+                guard let self, let session else { return }
+                self.coordinator.playPhaseCue(phase, isInitial: isInitial, sessionMuted: session.sessionMuted)
+            },
+            onCompletionReadyCue: { [weak self, weak session] in
+                guard let self, let session else { return }
+                self.coordinator.playCompletionReadyCue(sessionMuted: session.sessionMuted)
+            },
+            onPauseChanged: { [weak self] paused in
+                guard let self else { return }
+                if paused {
+                    self.overlayFailsafeTimer?.invalidate()
+                    self.coordinator.stopOverlayAudio()
+                } else if let currentRec = self.currentOverlayRecommendation {
+                    self.resetOverlayFailsafeTimer(for: currentRec)
+                }
+            },
+            onToggleBreathCadence: { [weak self] cadence in
+                self?.coordinator.updatePreferences { $0.breathCadence = cadence }
+            },
+            onToggleVoiceCoach: { [weak self] enabled in
+                self?.coordinator.updatePreferences { $0.voiceCoachEnabled = enabled }
+                if !enabled {
+                    self?.coordinator.stopOverlayAudio()
+                }
+            },
+            onToggleCalmTimer: { [weak self] calm in
+                self?.coordinator.updatePreferences { $0.calmTimerMode = calm }
+            },
+            onToggleDhikr: { [weak self] enabled in
+                self?.coordinator.updatePreferences { $0.prayer.showDhikrInStretchOverlay = enabled }
+            },
+            onNextDhikr: { [weak self, weak session] in
+                guard let self, let session else { return }
+                session.currentDhikr = self.coordinator.prayer.nextOverlayDhikr(after: session.currentDhikr.id)
+            }
+        )
+    }
+
+    private func resetOverlayFailsafeTimer(for recommendation: BreakRecommendation) {
+        let minHold = coordinator.preferences.minHoldSeconds
+        let failsafeSeconds = TimeInterval(max(recommendation.exercise.durationSeconds, minHold) + 60)
+        overlayFailsafeTimer?.invalidate()
+        overlayFailsafeTimer = Timer.scheduledTimer(withTimeInterval: failsafeSeconds, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard self?.currentOverlaySession?.isPaused != true else { return }
+                let kind = self?.currentOverlayRecommendation?.exercise.breakKind ?? recommendation.exercise.breakKind
+                self?.coordinator.skipPendingBreak(kind: kind)
+            }
+        }
+    }
+
+    private func handleOverlayKeyDown(_ event: NSEvent) -> Bool {
+        guard let currentRec = currentOverlayRecommendation else { return false }
+        let currentKind = currentRec.exercise.breakKind
+
+        if event.keyCode == 53 {
+            coordinator.skipPendingBreak(kind: currentKind)
+            return true
+        }
+
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if event.modifierFlags.contains(.command) {
+            if chars == "w" || chars == "." {
+                coordinator.skipPendingBreak(kind: currentKind)
+                return true
+            } else if chars == "q" {
+                NSApp.terminate(nil)
+                return true
+            }
+            return false
+        }
+
+        let disallowedModifiers: NSEvent.ModifierFlags = [.control, .option, .command]
+        guard event.modifierFlags.intersection(disallowedModifiers).isEmpty else {
+            return false
+        }
+
+        switch event.keyCode {
+        case 49: // Space -> Pause / Resume
+            currentOverlaySession?.isPaused.toggle()
+            return true
+        case 36, 76: // Return / Enter -> Complete
+            coordinator.completeBreak(exercise: currentRec.exercise)
+            return true
+        case 124: // Right Arrow -> Another exercise
+            coordinator.requestAnotherExercise(currentExerciseID: currentRec.exercise.id)
+            return true
+        default:
+            break
+        }
+
+        switch chars {
+        case "n":
+            coordinator.requestAnotherExercise(currentExerciseID: currentRec.exercise.id)
+            return true
+        case "s":
+            coordinator.snooze(minutes: 5)
+            return true
+        case "b":
+            if let session = currentOverlaySession {
+                let next: BreathCadence = session.breathCadence == .resonance446 ? .physiologicalSigh : .resonance446
+                session.breathCadence = next
+                coordinator.updatePreferences { $0.breathCadence = next }
+            }
+            return true
+        case "v":
+            if let session = currentOverlaySession {
+                session.voiceCoachEnabled.toggle()
+                let enabled = session.voiceCoachEnabled
+                coordinator.updatePreferences { $0.voiceCoachEnabled = enabled }
+                if !enabled {
+                    coordinator.stopOverlayAudio()
+                }
+            }
+            return true
+        case "m":
+            if let session = currentOverlaySession {
+                session.sessionMuted.toggle()
+                if session.sessionMuted {
+                    coordinator.stopOverlayAudio()
+                }
+            }
+            return true
+        case "t":
+            if let session = currentOverlaySession {
+                session.calmTimerMode.toggle()
+                let calm = session.calmTimerMode
+                coordinator.updatePreferences { $0.calmTimerMode = calm }
+            }
+            return true
+        case "d":
+            if let session = currentOverlaySession {
+                session.showDhikr.toggle()
+                let show = session.showDhikr
+                coordinator.updatePreferences { $0.prayer.showDhikrInStretchOverlay = show }
+            }
+            return true
+        case "z":
+            if let session = currentOverlaySession {
+                session.currentDhikr = coordinator.prayer.nextOverlayDhikr(after: session.currentDhikr.id)
+            }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func screenUnderMouseOrMain() -> NSScreen? {
+        let mouseLocation = NSEvent.mouseLocation
+        return NSScreen.screens.first {
+            NSMouseInRect(mouseLocation, $0.frame, false)
+        } ?? NSScreen.main ?? NSScreen.screens.first
+    }
+}
