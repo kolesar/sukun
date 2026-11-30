@@ -1,0 +1,73 @@
+name: Release macOS App
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract version and monotonic build number
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          BUILD_NUM="$(git rev-list --count HEAD)"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Swift Testing suite
+        run: swift test
+
+      - name: Generate release notes from commits since previous tag
+        id: notes
+        run: |
+          PREV_TAG="$(git describe --tags --abbrev=0 "${{ steps.meta.outputs.tag }}^" 2>/dev/null || true)"
+          NOTES_FILE="/tmp/sukun-release-notes.md"
+          if [[ -n "$PREV_TAG" ]]; then
+            echo "## What's Changed since ${PREV_TAG}" > "$NOTES_FILE"
+            git log --pretty=format:"- %s" "${PREV_TAG}..HEAD" >> "$NOTES_FILE"
+          else
+            echo "## Sukun ${{ steps.meta.outputs.tag }}" > "$NOTES_FILE"
+            echo "- Release build of Sukun for macOS." >> "$NOTES_FILE"
+          fi
+          echo "file=${NOTES_FILE}" >> "$GITHUB_OUTPUT"
+
+      - name: Build, package (ditto), compute SHA-256 & generate latest.json
+        env:
+          SUKUN_ED25519_PRIVATE_KEY: ${{ secrets.SUKUN_ED25519_PRIVATE_KEY }}
+        run: |
+          ./scripts/release-package.sh \
+            "${{ steps.meta.outputs.version }}" \
+            "${{ steps.meta.outputs.build }}" \
+            "${{ steps.notes.outputs.file }}"
+
+      - name: Publish GitHub Release (binary + sha256 first, then latest.json)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ZIP_FILE="$(ls build/dist/Sukun-${TAG}-macos-*.zip)"
+          SHA_FILE="${ZIP_FILE}.sha256"
+
+          # 1. Publish release with the archive & SHA-256 first so latest.json never points to a 404
+          gh release create "$TAG" \
+            "$ZIP_FILE" \
+            "$SHA_FILE" \
+            --title "Sukun ${TAG}" \
+            --notes-file "${{ steps.notes.outputs.file }}"
+
+          # 2. Upload latest.json last so clients immediately see a live, downloadable release
+          gh release upload "$TAG" "build/dist/latest.json" --clobber

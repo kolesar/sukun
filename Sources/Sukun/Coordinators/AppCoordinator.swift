@@ -5,7 +5,8 @@ import ServiceManagement
 import SukunCore
 
 /// Slim top-level orchestrator composing `ContextEngine`, `PrayerCoordinator`, `IntegrationCoordinator`,
-/// `BreakCoachService`, `SoundCueService`, and `ErgonomicPersistence` (SRP + DIP).
+/// `BreakCoachService`, `SoundCueService`, `LocalizationController`, `GlobalHotKeyService`,
+/// and `ErgonomicPersistence` (SRP + DIP).
 @Observable
 @MainActor
 final class AppCoordinator {
@@ -24,15 +25,18 @@ final class AppCoordinator {
     var coachAvailability: CoachAvailabilityState = .unavailable("Checking...")
     var launchAtLoginEnabled: Bool = false
 
+    let localization: LocalizationController
     let prayer: PrayerCoordinator
     let integrations: IntegrationCoordinator
     let notificationManager: NotificationManager
+    let updates: UpdateCoordinator
 
     private let persistence: any ErgonomicPersistence
     private let engine: ContextEngine
     private let hidProbe: HIDActivityProbe
     private let coachService: BreakCoachService
     private let soundService: SoundCueService
+    private let hotKeyService: GlobalHotKeyService
 
     private var manualPauseUntil: Date?
     private var prewarmedRecommendation: BreakRecommendation?
@@ -54,6 +58,7 @@ final class AppCoordinator {
     var onDismissPrayerAlert: (() -> Void)?
     var onOpenSettingsWindow: (() -> Void)?
     var onOpenInsightsWindow: (() -> Void)?
+    var onOpenUpdateWindow: (() -> Void)?
 
     var isManuallyPaused: Bool {
         if let manualPauseUntil { return Date() < manualPauseUntil }
@@ -75,21 +80,34 @@ final class AppCoordinator {
         hidProbe: HIDActivityProbe = HIDActivityProbe(),
         coachService: BreakCoachService = BreakCoachService(),
         soundService: SoundCueService = SoundCueService(),
-        notificationManager: NotificationManager = NotificationManager()
+        notificationManager: NotificationManager = NotificationManager(),
+        hotKeyService: GlobalHotKeyService = GlobalHotKeyService(),
+        updates: UpdateCoordinator = UpdateCoordinator()
     ) {
         let now = Date()
-        let loadedPrefs = persistence.loadPreferences()
+        var loadedPrefs = persistence.loadPreferences()
+        let repairedPrayer = loadedPrefs.prayer.repairedVaktijaSelection()
+        if repairedPrayer != loadedPrefs.prayer {
+            loadedPrefs.prayer = repairedPrayer
+            persistence.savePreferences(loadedPrefs)
+        }
         let loadedStats = persistence.loadStats(for: now)
         let loadedHistory = persistence.loadHistory()
         let loadedAdaptation = persistence.loadAdaptation()
 
         self.persistence = persistence
+        self.localization = LocalizationController(
+            languagePreference: loadedPrefs.appLanguage,
+            theme: loadedPrefs.appTheme
+        )
         self.prayer = prayer
         self.integrations = integrations
         self.hidProbe = hidProbe
         self.coachService = coachService
         self.soundService = soundService
         self.notificationManager = notificationManager
+        self.hotKeyService = hotKeyService
+        self.updates = updates
 
         self.preferences = loadedPrefs
         self.stats = loadedStats
@@ -125,17 +143,38 @@ final class AppCoordinator {
             self.persistence.saveHistory(self.history)
         }
 
+        // Wire software update persistence & calm notification delivery.
+        self.updates.onLastCheckTimestampChanged = { [weak self] timestamp in
+            guard let self else { return }
+            self.preferences.lastUpdateCheckTimestamp = timestamp
+            self.persistence.savePreferences(self.preferences)
+        }
+        self.updates.onSkipVersionRequested = { [weak self] versionString in
+            guard let self else { return }
+            self.preferences.skippedUpdateVersion = versionString
+            self.persistence.savePreferences(self.preferences)
+        }
+        self.updates.onPostSystemNotification = { [weak self] update in
+            self?.notificationManager.postUpdateAvailableNotification(update: update)
+        }
+        self.updates.onClearSystemNotification = { [weak self] in
+            self?.notificationManager.clearUpdateNotifications()
+        }
+
         refreshSystemFlags()
     }
 
     // MARK: - Lifecycle
 
     func start() {
+        localization.apply(languagePreference: preferences.appLanguage)
+        localization.apply(theme: preferences.appTheme)
         refreshSystemFlags()
         coachAvailability = coachService.availabilityState()
         integrations.restoreSavedSessions()
 
         configureNotificationsAndIntents()
+        configureGlobalHotKey()
         observeAppSwitches()
 
         contextLoopTask?.cancel()
@@ -171,11 +210,14 @@ final class AppCoordinator {
 
         coachService.prewarmSessionIfNeeded()
         prewarmCoachRecommendation()
+        updates.startBackgroundChecksIfEnabled(preferences: preferences)
     }
 
     func stop() {
         contextLoopTask?.cancel()
         integrationLoopTask?.cancel()
+        updates.stop()
+        hotKeyService.unregister()
         if let token = appActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(token)
             appActivationObserver = nil
@@ -188,11 +230,28 @@ final class AppCoordinator {
     func updatePreferences(_ mutate: (inout ErgonomicPreferences) -> Void) {
         let oldNote = preferences.userErgonomicNote
         let oldPrayer = preferences.prayer
+        let oldLanguage = preferences.appLanguage
+        let oldTheme = preferences.appTheme
+        let oldShortcut = preferences.globalShortcutEnabled
+        let oldAutoCheckUpdates = preferences.autoCheckForUpdates
 
         mutate(&preferences)
         engine.preferences = preferences
         persistence.savePreferences(preferences)
         refreshSystemFlags()
+
+        if oldLanguage != preferences.appLanguage {
+            localization.apply(languagePreference: preferences.appLanguage)
+        }
+        if oldTheme != preferences.appTheme {
+            localization.apply(theme: preferences.appTheme)
+        }
+        if oldShortcut != preferences.globalShortcutEnabled {
+            configureGlobalHotKey()
+        }
+        if oldAutoCheckUpdates != preferences.autoCheckForUpdates {
+            updates.handleAutoCheckPreferenceChanged(preferences.autoCheckForUpdates, preferences: preferences)
+        }
 
         prayer.handlePreferencesChanged(old: oldPrayer, new: preferences.prayer)
         syncEngineState()
@@ -212,6 +271,20 @@ final class AppCoordinator {
         syncEngineState()
     }
 
+    func resetTodayStats() {
+        engine.resetTodayStats(now: Date())
+        stats = engine.stats
+        persistence.saveStats(stats)
+        syncEngineState()
+    }
+
+    func deleteAllHistory() {
+        history = ErgonomicHistory()
+        persistence.saveHistory(history)
+        resetLearnedHabits()
+        resetTodayStats()
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -228,6 +301,22 @@ final class AppCoordinator {
     func refreshSystemFlags() {
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         integrations.refreshSystemFlags(preferences: preferences)
+    }
+
+    // MARK: - Global Hotkey (⌃⌥B)
+
+    private func configureGlobalHotKey() {
+        hotKeyService.configure(enabled: preferences.globalShortcutEnabled) { [weak self] in
+            self?.handleGlobalHotKeyTriggered()
+        }
+    }
+
+    func handleGlobalHotKeyTriggered() {
+        if isOverlayVisibleCheck?() == true {
+            skipPendingBreak(kind: currentActiveExercise?.breakKind ?? .microStretch)
+        } else {
+            triggerStretchNow()
+        }
     }
 
     // MARK: - Break Actions
@@ -287,15 +376,15 @@ final class AppCoordinator {
             continuousSittingMinutes: 30,
             preferredRegions: [region]
         )
-        triggerExerciseNow(preferred, focusCueOverride: "\(region.displayName) focus")
+        triggerExerciseNow(preferred, focusCueOverride: "\(ContentText.bodyRegion(region)) focus")
     }
 
     func triggerExerciseNow(_ exercise: Exercise, focusCueOverride: String? = nil) {
         let rec = BreakRecommendation(
             exercise: exercise,
             fact: HealthFactLibrary.fact(for: exercise.bodyRegion),
-            coachingNote: exercise.instructions,
-            focusCue: focusCueOverride ?? exercise.safetyCue,
+            coachingNote: ContentText.exerciseInstructions(exercise),
+            focusCue: focusCueOverride ?? ContentText.exerciseSafety(exercise),
             generatedByAI: false
         )
         presentFullScreenOverlay(rec: rec, startEngineBreakKind: exercise.breakKind)
@@ -319,7 +408,7 @@ final class AppCoordinator {
     func triggerEyeResetNow() {
         let rec = coachService.instantRecommendation(context: makeCoachContext(kind: .eyeReset2020, reason: "20-20-20 visual eye reset"))
         soundService.play(.eyeReset, preferences: preferences, isSuppressedByContext: isSoundSuppressed)
-        onShowNudge?(.eyeReset2020, rec, "20-20-20 Eye Reset")
+        onShowNudge?(.eyeReset2020, rec, ContentText.breakKind(.eyeReset2020))
     }
 
     func completeBreak(exercise: Exercise) {
@@ -409,7 +498,7 @@ final class AppCoordinator {
         soundService.play(.nudge, preferences: preferences, isSuppressedByContext: false)
     }
 
-    // MARK: - Coach Interaction (Multi-Turn Streaming)
+    // MARK: - Coach Interaction (Multi-Turn Streaming, On-Device Apple FoundationModels)
 
     func resetCoachChat() {
         coachMessages.removeAll()
@@ -482,6 +571,22 @@ final class AppCoordinator {
 
     // MARK: - Prayer & Integration Convenience Forwarders
 
+    /// Selects a Bosnia & Herzegovina / Sandžak `Vaktija.ba` city and populates its verified offline coordinates.
+    func selectVaktijaLocation(_ loc: VaktijaLocation) {
+        let canonicalID = VaktijaBAProvider.canonicalLocationID(loc.id, name: loc.name)
+        updatePreferences { prefs in
+            prefs.prayer.vaktijaLocationID = canonicalID
+            prefs.prayer.vaktijaLocationName = loc.name
+            prefs.prayer.cityName = loc.name
+            prefs.prayer.countryName = "Bosnia and Herzegovina"
+            prefs.prayer.timeZoneIdentifier = "Europe/Sarajevo"
+            if let coords = BiHLocationCatalog.coordinates(for: loc.name) {
+                prefs.prayer.latitude = coords.latitude
+                prefs.prayer.longitude = coords.longitude
+            }
+        }
+    }
+
     func selectVaktijaEULocation(_ loc: VaktijaEULocation) {
         updatePreferences { prefs in
             prefs.prayer.vaktijaEULocationID = loc.id
@@ -536,6 +641,10 @@ final class AppCoordinator {
 
     func signInMicrosoft365() async {
         await integrations.signInMicrosoft365(preferences: preferences, coachService: coachService)
+    }
+
+    func checkForUpdatesNow() async {
+        await updates.checkForUpdates(userInitiated: true, skippedVersion: preferences.skippedUpdateVersion)
     }
 
     /// Context-aware Dhikr category suggestions based on current work load and time of day.
@@ -606,6 +715,22 @@ final class AppCoordinator {
                 break
             }
         }
+        notificationManager.onUpdateAction = { [weak self] actionID, versionString in
+            guard let self else { return }
+            switch actionID {
+            case NotificationManager.updateSkipActionID:
+                if let versionString {
+                    self.updates.skipVersion(versionString: versionString)
+                } else {
+                    self.updates.skipAvailableUpdate()
+                }
+            case NotificationManager.updateLaterActionID:
+                self.notificationManager.clearUpdateNotifications()
+            default:
+                // Default tap on the notification banner or "Review & Update" action opens About/Updates.
+                self.onOpenUpdateWindow?()
+            }
+        }
 
         IntentBridge.startStretchHandler = { [weak self] in self?.triggerStretchNow() }
         IntentBridge.startEyeResetHandler = { [weak self] in self?.triggerEyeResetNow() }
@@ -672,6 +797,13 @@ final class AppCoordinator {
 
         syncEngineState()
 
+        let isCalmForUpdateNotification = !snapshot.isMicrophoneActive
+            && !snapshot.isCameraActive
+            && !snapshot.isFullScreenPresentation
+            && !snapshot.isFocusModeActive
+            && !snapshot.isBreakOverlayVisible
+        updates.deliverPendingNotificationIfCalm(isQuietContext: isCalmForUpdateNotification)
+
         if preferences.useOnDeviceCoach,
            engine.secondsUntilNextStretch <= 75,
            prewarmedRecommendation == nil,
@@ -713,7 +845,7 @@ final class AppCoordinator {
                 if let showNudge = self.onShowNudge {
                     showNudge(kind, rec, reason)
                 } else {
-                    self.notificationManager.postNudgeNotification(title: rec.exercise.name, body: rec.coachingNote, withSystemSound: false)
+                    self.notificationManager.postNudgeNotification(title: ContentText.exerciseName(rec.exercise), body: rec.coachingNote, withSystemSound: false)
                 }
             }
         case .escalateToFullScreen(let kind, let reason):

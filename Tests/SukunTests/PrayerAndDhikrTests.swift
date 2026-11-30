@@ -624,7 +624,7 @@ struct PrayerAndDhikrTests {
         prefs.vaktijaLocationName = "Sarajevo"
         #expect(prefs.activeLocationLabel == "Sarajevo")
         #expect(prefs.effectiveTimeZone.identifier == "Europe/Sarajevo")
-        #expect(prefs.cacheKey(forDateKey: "2026-11-28") == "vaktija-77-2026-11-28")
+        #expect(prefs.cacheKey(forDateKey: "2026-11-28") == "vaktija-77-sarajevo-2026-11-28")
 
         // Switching to a non-BA EU city while timeZoneIdentifier is still default Europe/Sarajevo resolves country TZ
         prefs.source = .vaktijaEU
@@ -640,7 +640,7 @@ struct PrayerAndDhikrTests {
         prefs.timeZoneIdentifier = "Europe/Berlin"
         #expect(prefs.activeLocationLabel == "München")
         #expect(prefs.effectiveTimeZone.identifier == "Europe/Berlin")
-        #expect(prefs.cacheKey(forDateKey: "2026-11-28") == "vaktija-eu-5-2026-11-28")
+        #expect(prefs.cacheKey(forDateKey: "2026-11-28") == "vaktija-eu-5-munchen-2026-11-28")
 
         prefs.source = .offlineAstronomical
         prefs.cityName = "London"

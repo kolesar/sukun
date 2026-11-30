@@ -345,6 +345,7 @@ public struct VaktijaEUProvider: PrayerScheduleProvider {
         return (results, resolvedTZ)
     }
 
+    /// Diacritic-insensitive, alias-aware search over European locations powered by `CitySearch` (DRY).
     public static func searchLocations(
         _ locations: [VaktijaEULocation],
         query: String,
@@ -358,37 +359,22 @@ public struct VaktijaEUProvider: PrayerScheduleProvider {
             countryFiltered = locations
         }
 
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        let normalizedQuery = CitySearch.normalize(query)
+        guard !normalizedQuery.isEmpty else {
             return Array(countryFiltered.prefix(limit))
         }
-
-        let normalizedQuery = normalizeSearchText(trimmed)
-        let aliasTerms = euCityAliases[normalizedQuery] ?? []
-        let candidateTerms = [normalizedQuery] + aliasTerms
 
         var scored: [(location: VaktijaEULocation, score: Int)] = []
         scored.reserveCapacity(min(countryFiltered.count, limit * 2))
 
         for loc in countryFiltered {
-            let normName = normalizeSearchText(loc.name)
-            let normSlug = normalizeSearchText(loc.slug.replacingOccurrences(of: "-", with: " "))
-            let normCountry = normalizeSearchText(loc.displayCountryName)
-
-            var bestScore: Int?
-            for term in candidateTerms {
-                if normName == term || normSlug == term {
-                    bestScore = min(bestScore ?? .max, 0)
-                } else if normName.hasPrefix(term) || normSlug.hasPrefix(term) {
-                    bestScore = min(bestScore ?? .max, 1)
-                } else if normName.contains(term) || normSlug.contains(term) {
-                    bestScore = min(bestScore ?? .max, 2)
-                } else if normCountry.contains(term) {
-                    bestScore = min(bestScore ?? .max, 3)
-                }
-            }
-            if let bestScore {
-                scored.append((loc, bestScore))
+            if let score = CitySearch.score(
+                name: loc.name,
+                country: loc.displayCountryName,
+                slug: loc.slug,
+                normalizedQuery: normalizedQuery
+            ) {
+                scored.append((loc, score))
             }
         }
 
@@ -402,38 +388,6 @@ public struct VaktijaEUProvider: PrayerScheduleProvider {
 
         return Array(scored.prefix(limit).map(\.location))
     }
-
-    private static func normalizeSearchText(_ raw: String) -> String {
-        raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-            .replacingOccurrences(of: "ö", with: "o")
-            .replacingOccurrences(of: "ü", with: "u")
-            .replacingOccurrences(of: "ä", with: "a")
-            .replacingOccurrences(of: "ø", with: "o")
-            .replacingOccurrences(of: "æ", with: "ae")
-            .replacingOccurrences(of: "ß", with: "ss")
-            .lowercased()
-    }
-
-    private static let euCityAliases: [String: [String]] = [
-        "vienna": ["wien"],
-        "munich": ["muenchen", "munchen"],
-        "cologne": ["koeln", "koln"],
-        "nuremberg": ["nuernberg", "nurnberg"],
-        "copenhagen": ["kobenhavn", "kopenhagen"],
-        "gothenburg": ["goteborg", "goeteborg"],
-        "geneva": ["geneve", "genf"],
-        "zurich": ["zuerich", "zurich"],
-        "prague": ["praha"],
-        "belgrade": ["beograd"],
-        "milan": ["milano"],
-        "rome": ["roma"],
-        "venice": ["venezia"],
-        "florence": ["firenze"],
-        "naples": ["napoli"],
-        "turin": ["torino"],
-        "warsaw": ["warszawa"],
-        "brussels": ["bruxelles", "brussel"]
-    ]
 
     /// Popular European locations with verified Vaktija.eu v4 IDs and slugs for instant offline selection.
     public static let fallbackLocations: [VaktijaEULocation] = [

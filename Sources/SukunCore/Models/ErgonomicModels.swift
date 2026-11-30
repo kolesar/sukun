@@ -406,15 +406,26 @@ public struct ErgonomicPreferences: Codable, Equatable, Sendable {
     public var adaptToBehavior: Bool = true
     public var useFrontmostAppContext: Bool = true
 
-    /// Optional on-device Apple Intelligence coaching.
+    /// Optional on-device Apple Intelligence coaching (FoundationModels).
     public var useOnDeviceCoach: Bool = true
     public var userErgonomicNote: String = ""
+
+    /// Interface localization (`"system"` or one of `AppLanguages.supportedCodes`), appearance theme,
+    /// and global keyboard shortcut (`Control+Option+B`).
+    public var appLanguage: String = AppLanguages.systemCode
+    public var appTheme: AppTheme = .system
+    public var globalShortcutEnabled: Bool = true
 
     /// Optional Prayer First (Salah-centered) schedule, adaptive alerts, and Dhikr overlay settings.
     public var prayer: PrayerPreferences = PrayerPreferences()
 
     /// Tracks whether the gentle first-run welcome sheet has been completed.
     public var hasCompletedOnboarding: Bool = false
+
+    /// GitHub Releases software update preferences (opt-outable for strict offline privacy).
+    public var autoCheckForUpdates: Bool = true
+    public var skippedUpdateVersion: String = ""
+    public var lastUpdateCheckTimestamp: Double = 0
 
     public init() {}
 
@@ -456,8 +467,14 @@ public struct ErgonomicPreferences: Codable, Equatable, Sendable {
         useFrontmostAppContext = try container.decodeIfPresent(Bool.self, forKey: .useFrontmostAppContext) ?? defaults.useFrontmostAppContext
         useOnDeviceCoach = try container.decodeIfPresent(Bool.self, forKey: .useOnDeviceCoach) ?? defaults.useOnDeviceCoach
         userErgonomicNote = try container.decodeIfPresent(String.self, forKey: .userErgonomicNote) ?? defaults.userErgonomicNote
+        appLanguage = try container.decodeIfPresent(String.self, forKey: .appLanguage) ?? defaults.appLanguage
+        appTheme = try container.decodeIfPresent(AppTheme.self, forKey: .appTheme) ?? defaults.appTheme
+        globalShortcutEnabled = try container.decodeIfPresent(Bool.self, forKey: .globalShortcutEnabled) ?? defaults.globalShortcutEnabled
         prayer = try container.decodeIfPresent(PrayerPreferences.self, forKey: .prayer) ?? defaults.prayer
         // Existing migrated payloads without this key are treated as already onboarded.
         hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
+        autoCheckForUpdates = try container.decodeIfPresent(Bool.self, forKey: .autoCheckForUpdates) ?? defaults.autoCheckForUpdates
+        skippedUpdateVersion = try container.decodeIfPresent(String.self, forKey: .skippedUpdateVersion) ?? defaults.skippedUpdateVersion
+        lastUpdateCheckTimestamp = try container.decodeIfPresent(Double.self, forKey: .lastUpdateCheckTimestamp) ?? defaults.lastUpdateCheckTimestamp
     }
 }

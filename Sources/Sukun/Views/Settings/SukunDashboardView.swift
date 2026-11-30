@@ -3,23 +3,40 @@ import SukunCore
 import SwiftUI
 
 enum DashboardSection: String, CaseIterable, Identifiable {
+    case overview = "Overview"
     case insights = "Insights"
-    case general = "General"
+    case exercises = "Exercise Library"
     case prayer = "Prayer First"
     case smartAudio = "Smart & Audio"
     case calendars = "Calendars & Presence"
-    case exercises = "Exercise Library"
+    case general = "General"
+    case about = "About"
 
     var id: String { rawValue }
 
+    var localizationKey: String {
+        switch self {
+        case .overview: return "nav.overview"
+        case .insights: return "nav.insights"
+        case .exercises: return "nav.exercises"
+        case .prayer: return "nav.prayerFirst"
+        case .smartAudio: return "nav.soundPacing"
+        case .calendars: return "nav.calendars"
+        case .general: return "nav.general"
+        case .about: return "nav.about"
+        }
+    }
+
     var sfSymbol: String {
         switch self {
+        case .overview: return "sun.horizon.fill"
         case .insights: return "chart.bar.xaxis"
-        case .general: return "slider.horizontal.3"
+        case .exercises: return "figure.cooldown"
         case .prayer: return "moon.stars.fill"
         case .smartAudio: return "waveform.circle"
         case .calendars: return "calendar.badge.clock"
-        case .exercises: return "figure.cooldown"
+        case .general: return "slider.horizontal.3"
+        case .about: return "info.circle"
         }
     }
 }
@@ -27,7 +44,7 @@ enum DashboardSection: String, CaseIterable, Identifiable {
 @Observable
 @MainActor
 final class DashboardRouter {
-    var selectedSection: DashboardSection = .general
+    var selectedSection: DashboardSection = .overview
 }
 
 /// Dedicated, spacious macOS Settings & Wellness Dashboard window separated from the slim menu-bar popover.
@@ -39,12 +56,23 @@ struct SukunDashboardView: View {
     var body: some View {
         NavigationSplitView {
             List(DashboardSection.allCases, selection: $router.selectedSection) { section in
-                Label(section.rawValue, systemImage: section.sfSymbol)
+                HStack(spacing: 6) {
+                    Label(
+                        coordinator.localization.t(section.localizationKey, fallback: section.rawValue),
+                        systemImage: section.sfSymbol
+                    )
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .tag(section)
+
+                    Spacer(minLength: 4)
+
+                    if section == .about && coordinator.updates.availableUpdate != nil {
+                        SukunStatusDot(color: .orange, size: 7, pulse: false)
+                    }
+                }
+                .tag(section)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 185, ideal: 205, max: 230)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 245)
         } detail: {
             Group {
                 if router.selectedSection == .exercises {
@@ -55,31 +83,39 @@ struct SukunDashboardView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             sectionContent
                         }
-                        .frame(maxWidth: 660, alignment: .leading)
+                        .frame(maxWidth: 680, alignment: .leading)
                         .padding(22)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(minWidth: 740, minHeight: 540)
+        .frame(minWidth: 760, minHeight: 560)
+        .environment(\.layoutDirection, coordinator.localization.layoutDirection)
+        .id(coordinator.localization.layoutDirection)
     }
 
     @ViewBuilder
     private var sectionContent: some View {
         switch router.selectedSection {
+        case .overview:
+            OverviewTabView(coordinator: coordinator) { target in
+                router.selectedSection = target
+            }
         case .insights:
             InsightsView(coordinator: coordinator)
-        case .general:
-            GeneralSettingsTabView(coordinator: coordinator, onReplayOnboarding: onReplayOnboarding)
+        case .exercises:
+            ExerciseLibraryView(coordinator: coordinator)
         case .prayer:
             PrayerFirstTabView(coordinator: coordinator)
         case .smartAudio:
             SmartAudioTabView(coordinator: coordinator)
         case .calendars:
             CalendarsTabView(coordinator: coordinator)
-        case .exercises:
-            ExerciseLibraryView(coordinator: coordinator)
+        case .general:
+            GeneralSettingsTabView(coordinator: coordinator, onReplayOnboarding: onReplayOnboarding)
+        case .about:
+            AboutTabView(coordinator: coordinator)
         }
     }
 }

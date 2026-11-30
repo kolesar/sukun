@@ -5,8 +5,10 @@ struct SmartAudioTabView: View {
     @Bindable var coordinator: AppCoordinator
     @State private var showLearnedDetails = false
 
+    private var loc: LocalizationController { coordinator.localization }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: SukunSpace.lg) {
             gentleDeliverySection
             soundCuesSection
             bigScreenGuidanceSection
@@ -16,185 +18,183 @@ struct SmartAudioTabView: View {
     }
 
     private var gentleDeliverySection: some View {
-        GroupBox("Gentle Break Delivery") {
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle("Soft floating HUD before full screen", isOn: coordinator.binding(\.nudgeBeforeFullScreen))
-                    .font(.system(size: 12))
+        SukunCard {
+            SukunEyebrow(text: loc.t("general.flow", fallback: "FLOW PROTECTION"))
 
-                if coordinator.preferences.nudgeBeforeFullScreen {
-                    Toggle("Auto-escalate HUD to full screen", isOn: coordinator.binding(\.autoEscalateToFullScreen))
-                        .font(.system(size: 12))
+            Toggle(loc.t("general.softHud", fallback: "Soft HUD before full screen"), isOn: coordinator.binding(\.nudgeBeforeFullScreen))
+                .font(SukunType.body)
 
-                    if coordinator.preferences.autoEscalateToFullScreen {
-                        HStack {
-                            Text("Escalate after")
-                                .font(.system(size: 12))
-                            Spacer()
-                            Stepper(
-                                "\(coordinator.preferences.nudgeAutoEscalateSeconds)s",
-                                value: coordinator.binding(\.nudgeAutoEscalateSeconds),
-                                in: 10...90,
-                                step: 5
-                            )
-                            .font(.system(size: 12, design: .monospaced))
-                        }
+            if coordinator.preferences.nudgeBeforeFullScreen {
+                Toggle(loc.t("general.takeover", fallback: "Auto-escalate HUD to full screen"), isOn: coordinator.binding(\.autoEscalateToFullScreen))
+                    .font(SukunType.body)
+
+                if coordinator.preferences.autoEscalateToFullScreen {
+                    HStack {
+                        Text(loc.t("general.escalateAfter", fallback: "Escalate after"))
+                            .font(SukunType.body)
+                        Spacer()
+                        Stepper(
+                            "\(coordinator.preferences.nudgeAutoEscalateSeconds)s",
+                            value: coordinator.binding(\.nudgeAutoEscalateSeconds),
+                            in: 10...90,
+                            step: 5
+                        )
+                        .font(.system(size: 12.5, design: .monospaced))
                     }
-                }
-
-                HStack {
-                    Text("Wait for typing pause")
-                        .font(.system(size: 12))
-                    Spacer()
-                    Stepper(
-                        "\(coordinator.preferences.waitForInputLullSeconds)s",
-                        value: coordinator.binding(\.waitForInputLullSeconds),
-                        in: 0...15,
-                        step: 1
-                    )
-                    .font(.system(size: 12, design: .monospaced))
-                }
-
-                HStack {
-                    Text("Test corner notification card")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Preview Stretch Card") {
-                        coordinator.previewBreakNudge()
-                    }
-                    .font(.system(size: 11))
-                    .buttonStyle(.bordered)
-                    Button("Preview 20-20-20") {
-                        coordinator.triggerEyeResetNow()
-                    }
-                    .font(.system(size: 11))
-                    .buttonStyle(.bordered)
                 }
             }
-            .padding(.vertical, 4)
+
+            HStack {
+                Text("Wait for typing pause")
+                    .font(SukunType.body)
+                Spacer()
+                Stepper(
+                    "\(coordinator.preferences.waitForInputLullSeconds)s",
+                    value: coordinator.binding(\.waitForInputLullSeconds),
+                    in: 0...15,
+                    step: 1
+                )
+                .font(.system(size: 12.5, design: .monospaced))
+            }
+
+            SukunDivider()
+
+            HStack {
+                Text(loc.t("sound.livePreviews", fallback: "Live previews"))
+                    .font(SukunType.captionMedium)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(loc.t("sound.previewStretch", fallback: "Preview stretch HUD")) {
+                    coordinator.previewBreakNudge()
+                }
+                .font(SukunType.captionMedium)
+                .buttonStyle(.bordered)
+                Button(loc.t("sound.previewEye", fallback: "Preview eye-reset HUD")) {
+                    coordinator.triggerEyeResetNow()
+                }
+                .font(SukunType.captionMedium)
+                .buttonStyle(.bordered)
+            }
         }
     }
 
     private var soundCuesSection: some View {
-        GroupBox("Sound Cues") {
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle("Play gentle break chimes", isOn: coordinator.binding(\.soundEnabled))
-                    .font(.system(size: 12))
+        SukunCard {
+            SukunEyebrow(text: loc.t("sound.chimes", fallback: "CHIMES"))
 
-                if coordinator.preferences.soundEnabled {
-                    HStack {
-                        Text("Theme")
-                            .font(.system(size: 12))
-                        Spacer()
-                        Picker("", selection: coordinator.binding(\.soundTheme)) {
-                            ForEach(SoundTheme.allCases, id: \.self) { theme in
-                                Text(theme.displayName).tag(theme)
-                            }
+            Toggle(loc.t("sound.soundCues", fallback: "Sound cues"), isOn: coordinator.binding(\.soundEnabled))
+                .font(SukunType.body)
+
+            if coordinator.preferences.soundEnabled {
+                HStack {
+                    Text(loc.t("sound.theme", fallback: "Theme"))
+                        .font(SukunType.body)
+                    Spacer()
+                    Picker("", selection: coordinator.binding(\.soundTheme)) {
+                        ForEach(SoundTheme.allCases, id: \.self) { theme in
+                            Text(ContentText.soundTheme(theme)).tag(theme)
                         }
-                        .labelsHidden()
-                        .frame(width: 140)
                     }
-
-                    HStack {
-                        Text("Volume")
-                            .font(.system(size: 12))
-                        Slider(value: coordinator.binding(\.soundVolume), in: 0.1...1.0)
-                        Button("Test") {
-                            coordinator.playTestChime()
-                        }
-                        .font(.system(size: 11))
-                        .buttonStyle(.bordered)
-                    }
-
-                    Toggle("Mute sounds during calls & Focus", isOn: coordinator.binding(\.muteSoundsInCallsOrFocus))
-                        .font(.system(size: 12))
+                    .labelsHidden()
+                    .frame(width: 170)
                 }
+
+                HStack {
+                    Text(loc.t("sound.volume", fallback: "Volume"))
+                        .font(SukunType.body)
+                    Slider(value: coordinator.binding(\.soundVolume), in: 0.1...1.0)
+                    Button(loc.t("common.preview", fallback: "Preview")) {
+                        coordinator.playTestChime()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+                }
+
+                Toggle(loc.t("sound.quiet", fallback: "Quiet during calls and Focus"), isOn: coordinator.binding(\.muteSoundsInCallsOrFocus))
+                    .font(SukunType.body)
             }
-            .padding(.vertical, 4)
         }
     }
 
     private var bigScreenGuidanceSection: some View {
-        GroupBox("Big-Screen Guidance & Breathing") {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Breathing pacer")
-                        .font(.system(size: 12))
-                    Spacer()
-                    Picker("", selection: coordinator.binding(\.breathCadence)) {
-                        ForEach(BreathCadence.allCases, id: \.self) { cadence in
-                            Text(cadence.displayName).tag(cadence)
-                        }
+        SukunCard {
+            SukunEyebrow(text: loc.t("sound.breathPacing", fallback: "BREATH PACING"))
+
+            HStack {
+                Text(loc.t("sound.cadence", fallback: "Cadence"))
+                    .font(SukunType.body)
+                Spacer()
+                Picker("", selection: coordinator.binding(\.breathCadence)) {
+                    ForEach(BreathCadence.allCases, id: \.self) { cadence in
+                        Text(ContentText.breathCadence(cadence)).tag(cadence)
                     }
-                    .labelsHidden()
-                    .frame(width: 195)
                 }
-
-                Toggle("Eyes-free voice cues (speak stretch steps)", isOn: coordinator.binding(\.voiceCoachEnabled))
-                    .font(.system(size: 12))
-
-                Toggle("Calm timer mode (hide ticking seconds)", isOn: coordinator.binding(\.calmTimerMode))
-                    .font(.system(size: 12))
+                .labelsHidden()
+                .frame(width: 215)
             }
-            .padding(.vertical, 4)
+
+            Toggle(loc.t("sound.spokenCues", fallback: "Spoken cues"), isOn: coordinator.binding(\.voiceCoachEnabled))
+                .font(SukunType.body)
+
+            Toggle(loc.t("sound.calmTimer", fallback: "Calm timer mode"), isOn: coordinator.binding(\.calmTimerMode))
+                .font(SukunType.body)
         }
     }
 
     private var adaptiveIntelligenceSection: some View {
-        GroupBox("Adaptive & On-Device Intelligence") {
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle("Use Apple Intelligence Break Coach", isOn: coordinator.binding(\.useOnDeviceCoach))
-                    .font(.system(size: 12))
+        SukunCard {
+            SukunEyebrow(text: loc.t("sound.adaptiveEyebrow", fallback: "ADAPTIVE & ON-DEVICE INTELLIGENCE"))
 
-                Toggle("Proactive stretches before long meeting blocks", isOn: coordinator.binding(\.proactivePreMeetingBreaks))
-                    .font(.system(size: 12))
+            Toggle("Use Apple FoundationModels Break Coach", isOn: coordinator.binding(\.useOnDeviceCoach))
+                .font(SukunType.body)
 
-                Toggle("Learn from completions, snoozes & swaps", isOn: coordinator.binding(\.adaptToBehavior))
-                    .font(.system(size: 12))
+            Toggle(loc.t("calendars.preMeeting", fallback: "Pre-meeting breaks"), isOn: coordinator.binding(\.proactivePreMeetingBreaks))
+                .font(SukunType.body)
 
-                Toggle("Target stretches to active work app", isOn: coordinator.binding(\.useFrontmostAppContext))
-                    .font(.system(size: 12))
+            Toggle(loc.t("sound.adaptTo", fallback: "Adapt to my behavior"), isOn: coordinator.binding(\.adaptToBehavior))
+                .font(SukunType.body)
 
-                Text("Status: \(coordinator.coachAvailability.label)")
-                    .font(.system(size: 11))
+            Toggle("Target stretches to active work app", isOn: coordinator.binding(\.useFrontmostAppContext))
+                .font(SukunType.body)
+
+            Text("Status: \(coordinator.coachAvailability.label)")
+                .font(SukunType.caption)
+                .foregroundStyle(.secondary)
+
+            if coordinator.preferences.useFrontmostAppContext {
+                let appLabel = coordinator.currentWorkContext.appName.map {
+                    "\($0) (\(ContentText.workCategory(coordinator.currentWorkContext.category)))"
+                } ?? ContentText.workCategory(coordinator.currentWorkContext.category)
+                Text("Detected mode: \(appLabel)")
+                    .font(SukunType.caption)
                     .foregroundStyle(.secondary)
-
-                if coordinator.preferences.useFrontmostAppContext {
-                    let appLabel = coordinator.currentWorkContext.appName.map {
-                        "\($0) (\(coordinator.currentWorkContext.category.displayName))"
-                    } ?? coordinator.currentWorkContext.category.displayName
-                    Text("Detected mode: \(appLabel)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-
-                TextField(
-                    "Optional focus note (e.g. stiff neck, wrists)",
-                    text: coordinator.binding(\.userErgonomicNote)
-                )
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12))
-
-                HStack {
-                    Text(coordinator.adaptationInsight ?? "No learned adjustments yet")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Reset Learned") {
-                        coordinator.resetLearnedHabits()
-                    }
-                    .font(.system(size: 10))
-                    .buttonStyle(.bordered)
-                }
-
-                DisclosureGroup("View Learned Details", isExpanded: $showLearnedDetails) {
-                    LearnedDetailsPanel(profile: coordinator.learnedProfile)
-                        .padding(.top, 6)
-                }
-                .font(.system(size: 11, weight: .medium))
             }
-            .padding(.vertical, 4)
+
+            TextField(
+                loc.t("general.coachNote", fallback: "Optional focus note (e.g. stiff neck, wrists)"),
+                text: coordinator.binding(\.userErgonomicNote)
+            )
+            .textFieldStyle(.roundedBorder)
+            .font(SukunType.callout)
+
+            HStack {
+                Text(coordinator.adaptationInsight ?? loc.t("sound.adaptEmpty", fallback: "No learned adjustments yet"))
+                    .font(SukunType.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Reset Learned") {
+                    coordinator.resetLearnedHabits()
+                }
+                .font(SukunType.captionMedium)
+                .buttonStyle(.bordered)
+            }
+
+            DisclosureGroup("View Learned Details", isExpanded: $showLearnedDetails) {
+                LearnedDetailsPanel(profile: coordinator.learnedProfile)
+                    .padding(.top, 6)
+            }
+            .font(SukunType.callout)
         }
     }
 }
@@ -210,7 +210,7 @@ private struct LearnedDetailsPanel: View {
         let contextualInsights = profile.contextualInsights(limit: 4)
         let hourlyEntries = profile.hourlyPacingAdjustments()
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 LearnedCountBadge(label: "Done", count: profile.totalCompletions, tint: .green)
                 LearnedCountBadge(label: "Snoozed", count: profile.totalSnoozes, tint: .orange)
@@ -219,17 +219,17 @@ private struct LearnedDetailsPanel: View {
             }
 
             if !workBreakdown.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Today's Work Modes")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
                     ForEach(workBreakdown, id: \.category) { item in
                         HStack {
-                            Text(item.category.displayName)
-                                .font(.system(size: 10.5))
+                            Text(ContentText.workCategory(item.category))
+                                .font(SukunType.caption)
                             Spacer()
                             Text(SettingsFormatters.shortDuration(item.seconds))
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -239,22 +239,22 @@ private struct LearnedDetailsPanel: View {
             if !contextualInsights.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Contextual Bandit (Time × Mode × Load)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
                     ForEach(contextualInsights) { insight in
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 Text(insight.contextLabel)
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .font(SukunType.captionMedium)
                                 Spacer()
                                 Text("\(Int((insight.acceptanceRate * 100).rounded()))% · \(String(format: "%.2fx", insight.pacingMultiplier)) (\(insight.samples))")
-                                    .font(.system(size: 10, design: .monospaced))
+                                    .font(.system(size: 12, design: .monospaced))
                                     .foregroundStyle(insight.pacingMultiplier > 1.01 ? .orange : .secondary)
                             }
                             if !insight.topRegions.isEmpty {
-                                Text("Favors \(insight.topRegions.map(\.displayName).joined(separator: ", "))")
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(.tertiary)
+                                Text("Favors \(insight.topRegions.map { ContentText.bodyRegion($0) }.joined(separator: ", "))")
+                                    .font(SukunType.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -262,23 +262,23 @@ private struct LearnedDetailsPanel: View {
             }
 
             if !favoredRegions.isEmpty || !favoredExercises.isEmpty || !avoidedExercises.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Body & Exercise Affinity")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
                     if !favoredRegions.isEmpty {
-                        Text("Favored areas: \(favoredRegions.map(\.displayName).joined(separator: ", "))")
-                            .font(.system(size: 10.5))
+                        Text("Favored areas: \(favoredRegions.map { ContentText.bodyRegion($0) }.joined(separator: ", "))")
+                            .font(SukunType.caption)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !favoredExercises.isEmpty {
                         Text("Liked stretches: \(favoredExercises.joined(separator: ", "))")
-                            .font(.system(size: 10.5))
+                            .font(SukunType.caption)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !avoidedExercises.isEmpty {
                         Text("De-prioritized: \(avoidedExercises.joined(separator: ", "))")
-                            .font(.system(size: 10.5))
+                            .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -286,30 +286,30 @@ private struct LearnedDetailsPanel: View {
             }
 
             if !hourlyEntries.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Hourly Rhythm (activates at 3+ samples)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
                     ForEach(hourlyEntries, id: \.hour) { entry in
                         HStack {
                             Text(String(format: "%02d:00", entry.hour))
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(.system(size: 12, design: .monospaced))
                             Spacer()
-                            Text("\(Int((entry.acceptance * 100).rounded()))% accepted · \(String(format: "%.2fx", entry.multiplier)) (\(entry.samples))")
-                                .font(.system(size: 10, design: .monospaced))
+                            Text("\(Int((entry.acceptance * 100).rounded()))% · \(String(format: "%.2fx", entry.multiplier)) (\(entry.samples))")
+                                .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(entry.multiplier > 1.01 ? .orange : .secondary)
                         }
                     }
                 }
             } else {
                 Text("Complete, snooze, or swap a few breaks to build your personal model.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .font(SukunType.caption)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(8)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
+        .background(RoundedRectangle(cornerRadius: SukunRadius.control).fill(.quaternary.opacity(0.4)))
     }
 }

@@ -415,6 +415,11 @@ public final class ContextEngine {
         mode = hasDetectedWorkStart ? .working : .offDuty(.waitingForFirstActivity)
     }
 
+    public func resetTodayStats(now: Date = Date()) {
+        stats = DailyErgonomicStats(dateKey: DailyErgonomicStats.makeDateKey(for: now))
+        resetTimers()
+    }
+
     private func finishCurrentSittingBout() {
         stats.recordSittingBout(durationSeconds: stats.continuousSittingSeconds)
         stats.continuousSittingSeconds = 0

@@ -327,23 +327,50 @@ public enum PrayerCustomRulePreset: String, CaseIterable, Sendable {
 // MARK: - Dhikr Languages & Display Modes
 
 public enum DhikrLanguage: String, CaseIterable, Codable, Hashable, Sendable {
+    case followApp
     case english
     case bosnian
     case german
+    case slovenian
+    case macedonian
+    case albanian
     case turkish
     case french
+    case urdu
     case indonesian
     case arabicOnly
 
     public var displayName: String {
         switch self {
+        case .followApp: return "Match app language"
         case .english: return "English"
         case .bosnian: return "Bosnian (Bosanski)"
         case .german: return "German (Deutsch)"
+        case .slovenian: return "Slovenian (Slovenščina)"
+        case .macedonian: return "Macedonian (Македонски)"
+        case .albanian: return "Albanian (Shqip)"
         case .turkish: return "Turkish (Türkçe)"
         case .french: return "French (Français)"
+        case .urdu: return "Urdu (اردو)"
         case .indonesian: return "Indonesian (Bahasa)"
         case .arabicOnly: return "Arabic Only"
+        }
+    }
+
+    /// Maps an active 2-letter Sukun app language code to its corresponding Dhikr language.
+    /// Arabic app UI maps directly to `.arabicOnly` so no redundant Latin transliteration is rendered.
+    public static func fromAppLanguageCode(_ code: String) -> DhikrLanguage {
+        switch AppLanguages.resolve(code) {
+        case "bs": return .bosnian
+        case "de": return .german
+        case "sl": return .slovenian
+        case "mk": return .macedonian
+        case "sq": return .albanian
+        case "tr": return .turkish
+        case "fr": return .french
+        case "ur": return .urdu
+        case "ar": return .arabicOnly
+        default: return .english
         }
     }
 }
@@ -399,7 +426,7 @@ public struct PrayerPreferences: Codable, Equatable, Sendable {
 
     /// Optional Dhikr display inside the Tier-2 full-screen stretch overlay.
     public var showDhikrInStretchOverlay: Bool = false
-    public var dhikrLanguage: DhikrLanguage = .english
+    public var dhikrLanguage: DhikrLanguage = .followApp
     public var dhikrRotationMode: DhikrRotationMode = .rotatePerBreak
 
     public init() {}
@@ -488,13 +515,37 @@ public struct PrayerPreferences: Codable, Equatable, Sendable {
         }
     }
 
-    /// Canonical cache key for persisting daily prayer times cleanly per source and configuration.
+    /// Repairs drifted Vaktija.ba location IDs from older installs and syncs offline BiH coordinates.
+    public func repairedVaktijaSelection() -> PrayerPreferences {
+        var copy = self
+        guard copy.source == .vaktijaBA else { return copy }
+        let canonicalID = VaktijaBAProvider.canonicalLocationID(copy.vaktijaLocationID, name: copy.vaktijaLocationName)
+        copy.vaktijaLocationID = canonicalID
+        if let canonical = VaktijaBAProvider.fallbackLocations.first(where: { $0.id == canonicalID }) {
+            copy.vaktijaLocationName = canonical.name
+            if let coords = BiHLocationCatalog.coordinates(for: canonical.name) {
+                copy.latitude = coords.latitude
+                copy.longitude = coords.longitude
+            }
+        }
+        return copy
+    }
+
+    /// Canonical cache key for persisting daily prayer times cleanly per source, city identity, and date.
+    ///
+    /// Includes normalized city/slug tokens alongside numeric IDs so cache files can never collide
+    /// across location index migrations or city changes.
     public func cacheKey(forDateKey dateKey: String) -> String {
         switch source {
         case .vaktijaBA:
-            return "vaktija-\(vaktijaLocationID)-\(dateKey)"
+            let canonicalID = VaktijaBAProvider.canonicalLocationID(vaktijaLocationID, name: vaktijaLocationName)
+            let cityToken = CitySearch.cacheToken(vaktijaLocationName)
+            return "vaktija-\(canonicalID)-\(cityToken)-\(dateKey)"
         case .vaktijaEU:
-            return "vaktija-eu-\(vaktijaEULocationID)-\(dateKey)"
+            let cityToken = CitySearch.cacheToken(
+                vaktijaEULocationName.isEmpty ? vaktijaEULocationSlug : vaktijaEULocationName
+            )
+            return "vaktija-eu-\(vaktijaEULocationID)-\(cityToken)-\(dateKey)"
         case .alAdhan:
             let lat = String(format: "%.2f", latitude)
             let lon = String(format: "%.2f", longitude)
@@ -503,6 +554,22 @@ public struct PrayerPreferences: Codable, Equatable, Sendable {
             let lat = String(format: "%.2f", latitude)
             let lon = String(format: "%.2f", longitude)
             return "offline-\(lat)-\(lon)-\(calculationMethod.rawValue)-\(asrSchool.rawValue)-\(highLatitudeRule.rawValue)-\(dateKey)"
+        }
+    }
+
+    /// Validates that a cached `RawDailyPrayerTimes` entry truly belongs to this source, date, and city.
+    public func acceptsCached(_ entry: RawDailyPrayerTimes, dateKey: String) -> Bool {
+        guard entry.source == source, entry.dateKey == dateKey else {
+            return false
+        }
+        switch source {
+        case .vaktijaBA, .vaktijaEU:
+            let expected = CitySearch.normalize(activeLocationLabel)
+            let actual = CitySearch.normalize(entry.locationLabel)
+            guard !expected.isEmpty, !actual.isEmpty else { return true }
+            return actual == expected || CitySearch.matches(entry.locationLabel, normalizedQuery: expected)
+        case .alAdhan, .offlineAstronomical:
+            return true
         }
     }
 

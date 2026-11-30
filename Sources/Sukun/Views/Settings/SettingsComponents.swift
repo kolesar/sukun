@@ -60,30 +60,41 @@ enum SettingsFormatters {
     }
 }
 
-// MARK: - Reusable Badges & Chips
+// MARK: - Reusable Badges & Chips (Enforcing 12pt Accessibility Floor)
 
 struct StatBadge: View {
     let title: String
     let value: String
     let icon: String
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 10))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(value)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                 Text(title)
-                    .font(.system(size: 9))
+                    .font(SukunType.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.background.opacity(0.6)))
+        .background(
+            RoundedRectangle(cornerRadius: SukunRadius.chip, style: .continuous)
+                .fill(.background.opacity(contrast == .increased ? 0.92 : 0.65))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: SukunRadius.chip, style: .continuous)
+                .strokeBorder(SukunColor.cardBorder(contrast: contrast), lineWidth: 1)
+        )
     }
 }
 
@@ -91,17 +102,25 @@ struct SignalChip: View {
     let label: String
     let active: Bool
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             Circle()
-                .fill(active ? Color.blue : Color.gray.opacity(0.4))
-                .frame(width: 6, height: 6)
+                .fill(active ? Color.blue : Color.gray.opacity(0.45))
+                .frame(width: 7, height: 7)
             Text(label)
-                .font(.system(size: 10, weight: .medium))
+                .font(SukunType.captionMedium)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(.quaternary.opacity(0.6)))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            Capsule().fill(.quaternary.opacity(contrast == .increased ? 0.85 : 0.6))
+        )
+        .overlay(
+            Capsule().strokeBorder(SukunColor.cardBorder(contrast: contrast), lineWidth: 1)
+        )
     }
 }
 
@@ -110,17 +129,28 @@ struct LearnedCountBadge: View {
     let count: Int
     let tint: Color
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 2) {
             Text("\(count)")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .foregroundStyle(count > 0 ? tint : .secondary)
             Text(label)
-                .font(.system(size: 9))
+                .font(SukunType.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 6).fill(.background.opacity(0.55)))
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: SukunRadius.chip, style: .continuous)
+                .fill(.background.opacity(contrast == .increased ? 0.9 : 0.55))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: SukunRadius.chip, style: .continuous)
+                .strokeBorder(SukunColor.cardBorder(contrast: contrast), lineWidth: 1)
+        )
     }
 }

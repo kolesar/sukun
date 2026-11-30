@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Minimalist, low-cognitive-load vector posture animation tailored to each stretch.
 /// Syncs postural expansion/release with `breathOpenness` when driven by the overlay's breathing pacer,
-/// and falls back to a smooth 4.2-second cycle when previewed standalone (e.g. in the Exercise Library).
+/// falls back to a smooth 4.2-second cycle when previewed standalone, and freezes cleanly on a
+/// canonical posture frame when macOS Reduce Motion is enabled.
 struct ExerciseAnimationView: View {
     let exerciseID: String
     let bodyRegion: BodyRegion
@@ -11,17 +12,18 @@ struct ExerciseAnimationView: View {
     let isPaused: Bool
     var breathOpenness: Double? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var accumulatedTime: TimeInterval = 0
     @State private var lastTickDate: Date?
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { context in
-            let time = currentPhaseTime(for: context.date)
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused || reduceMotion)) { context in
+            let time = reduceMotion ? 0.4 : currentPhaseTime(for: context.date)
             Canvas { ctx, size in
                 drawScene(ctx: &ctx, size: size, time: time)
             }
             .onChange(of: context.date) { _, newDate in
-                if isPaused {
+                if isPaused || reduceMotion {
                     lastTickDate = nil
                 } else if let prev = lastTickDate {
                     accumulatedTime += min(0.1, max(0, newDate.timeIntervalSince(prev)))
@@ -32,17 +34,17 @@ struct ExerciseAnimationView: View {
             }
         }
         .onChange(of: isPaused) { _, paused in
-            lastTickDate = paused ? nil : Date()
+            lastTickDate = (paused || reduceMotion) ? nil : Date()
         }
         .onChange(of: exerciseID) { _, _ in
             accumulatedTime = 0
-            lastTickDate = Date()
+            lastTickDate = reduceMotion ? nil : Date()
         }
         .accessibilityHidden(true)
     }
 
     private func currentPhaseTime(for date: Date) -> TimeInterval {
-        if isPaused { return accumulatedTime }
+        if isPaused || reduceMotion { return accumulatedTime }
         if let lastTickDate {
             return accumulatedTime + min(0.1, max(0, date.timeIntervalSince(lastTickDate)))
         }
@@ -63,8 +65,8 @@ struct ExerciseAnimationView: View {
         let subtleColor = Color.white.opacity(0.32)
         let accent = Color.orange
 
-        // Sync postural stretch motion with the active breathing cadence when available
-        let p = breathOpenness ?? wave(time: time)
+        // Render a static canonical posture frame when Reduce Motion is active
+        let p = reduceMotion ? 0.55 : (breathOpenness ?? wave(time: time))
 
         switch exerciseID {
         case "chin-tucks":
@@ -632,7 +634,7 @@ struct ExerciseAnimationView: View {
 
         let cycle = time.truncatingRemainder(dividingBy: 3.5)
         let blinkAmount: CGFloat
-        if cycle > 2.8 && cycle < 3.4 {
+        if !reduceMotion && cycle > 2.8 && cycle < 3.4 {
             let b = (cycle - 2.8) / 0.6
             blinkAmount = CGFloat(sin(b * .pi))
         } else {
@@ -660,8 +662,8 @@ struct ExerciseAnimationView: View {
     }
 
     private func drawWalking(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, scale s: CGFloat, time: TimeInterval, stroke: Color, subtle: Color, accent: Color) {
-        let stride = CGFloat(sin(time * 3.4)) * 22 * s
-        let bob = CGFloat(abs(cos(time * 3.4))) * 4 * s
+        let stride = reduceMotion ? 14 * s : CGFloat(sin(time * 3.4)) * 22 * s
+        let bob = reduceMotion ? 2 * s : CGFloat(abs(cos(time * 3.4))) * 4 * s
         let hip = CGPoint(x: cx, y: cy + 8 * s - bob)
         let shoulder = CGPoint(x: cx + 4 * s, y: cy - 26 * s - bob)
 

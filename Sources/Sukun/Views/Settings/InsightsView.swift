@@ -3,13 +3,17 @@ import SwiftUI
 
 /// Anti-guilt 7-day / 30-day wellness & private prayer rhythm dashboard.
 /// Focuses on sitting-bout health (<30m / 30–60m / 60m+), body region balance,
-/// rolling consistency without toxic streak resets, and private non-gamified prayer rhythm.
+/// rolling consistency without toxic streak resets, private non-gamified prayer rhythm,
+/// and the native Apple `FoundationModels` on-device Break Coach.
 struct InsightsView: View {
     @Bindable var coordinator: AppCoordinator
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var windowDays: Int = 7
     @State private var coachInput: String = ""
     @State private var isRefreshingReflection: Bool = false
+
+    private var loc: LocalizationController { coordinator.localization }
 
     private var records: [DailyHistoryRecord] {
         coordinator.history.recentRecords(days: windowDays)
@@ -37,12 +41,12 @@ struct InsightsView: View {
             .map { (region: $0, count: counts[$0] ?? 0) }
             .sorted { lhs, rhs in
                 if lhs.count != rhs.count { return lhs.count > rhs.count }
-                return lhs.region.displayName < rhs.region.displayName
+                return ContentText.bodyRegion(lhs.region) < ContentText.bodyRegion(rhs.region)
             }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: SukunSpace.lg) {
             headerBar
             consistencyOverviewCard
             sittingBoutsCard
@@ -62,22 +66,22 @@ struct InsightsView: View {
     private var headerBar: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Calm Insights")
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                Text("Local-only patterns — steady rhythm over perfection.")
-                    .font(.system(size: 11.5, design: .rounded))
+                Text(loc.t("nav.insights", fallback: "Calm Insights"))
+                    .font(SukunType.pageTitle)
+                Text(loc.t("insights.heading", fallback: "Small movement beats perfect days."))
+                    .font(SukunType.callout)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
 
             Picker("Window", selection: $windowDays) {
-                Text("7 Days").tag(7)
-                Text("30 Days").tag(30)
+                Text("7d").tag(7)
+                Text("30d").tag(30)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 150)
+            .frame(width: 120)
         }
     }
 
@@ -88,44 +92,43 @@ struct InsightsView: View {
         let totalAway = records.reduce(0) { $0 + $1.stats.naturalBreaksCredited }
         let totalEyes = records.reduce(0) { $0 + $1.stats.eyeResetsCompleted }
 
-        return GroupBox("Rolling Rhythm (\(windowDays) Days)") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Movement on \(activeDays) of the last \(windowDays) days")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    Spacer()
-                    Text("No streaks · Rest days count")
-                        .font(.system(size: 10.5, design: .rounded))
-                        .foregroundStyle(.secondary)
-                }
+        return SukunCard {
+            SukunEyebrow(text: loc.t("insights.eyebrow", fallback: "CONSISTENCY, NOT STREAKS"))
 
-                // Gentle presence bars for each day in window (last 7 or 14 visual pills)
-                let visualRecords = Array(records.suffix(min(windowDays, 14)))
-                HStack(spacing: 4) {
-                    ForEach(visualRecords) { record in
-                        let breaks = record.stats.totalCompletedBreaks
-                        VStack(spacing: 4) {
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(breaks > 0 ? Color.orange.opacity(min(1.0, 0.35 + Double(breaks) * 0.14)) : Color.secondary.opacity(0.14))
-                                .frame(height: 18)
-                                .help("\(record.dateKey): \(breaks) breaks")
-                            if windowDays <= 7 {
-                                Text(shortDayLabel(record.dateKey))
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(loc.f("overview.daysOfWindow", activeDays, windowDays, fallback: "\(activeDays) of \(windowDays) days"))
+                    .font(SukunType.sectionTitle)
+                Spacer()
+                Text(loc.t("insights.body", fallback: "Rest days count"))
+                    .font(SukunType.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            let visualRecords = Array(records.suffix(min(windowDays, 14)))
+            HStack(spacing: 4) {
+                ForEach(visualRecords) { record in
+                    let breaks = record.stats.totalCompletedBreaks
+                    VStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(breaks > 0 ? Color.orange.opacity(min(1.0, 0.35 + Double(breaks) * 0.14)) : Color.secondary.opacity(0.16))
+                            .frame(height: 18)
+                            .help("\(record.dateKey): \(breaks)")
+                        if windowDays <= 7 {
+                            Text(shortDayLabel(record.dateKey))
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                }
-
-                HStack(spacing: 10) {
-                    StatBadge(title: "Stretches", value: "\(totalStretches)", icon: "figure.cooldown")
-                    StatBadge(title: "Natural Away", value: "\(totalAway)", icon: "cup.and.saucer.fill")
-                    StatBadge(title: "Eye Resets", value: "\(totalEyes)", icon: "eye.fill")
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.vertical, 4)
+
+            HStack(spacing: 10) {
+                StatBadge(title: loc.t("overview.breaks", fallback: "Breaks"), value: "\(totalStretches)", icon: "figure.cooldown")
+                StatBadge(title: loc.t("overview.natural", fallback: "Natural"), value: "\(totalAway)", icon: "cup.and.saucer.fill")
+                StatBadge(title: loc.t("overview.eyeReset", fallback: "Eye Resets"), value: "\(totalEyes)", icon: "eye.fill")
+            }
         }
     }
 
@@ -138,58 +141,57 @@ struct InsightsView: View {
         let total = max(1, under30 + mid + over60)
         let hasData = (under30 + mid + over60) > 0
 
-        return GroupBox("Sitting Bout Health") {
-            VStack(alignment: .leading, spacing: 10) {
-                if hasData {
-                    GeometryReader { geo in
-                        HStack(spacing: 3) {
-                            if under30 > 0 {
-                                Capsule()
-                                    .fill(Color.green.opacity(0.82))
-                                    .frame(width: max(8, geo.size.width * CGFloat(under30) / CGFloat(total)))
-                            }
-                            if mid > 0 {
-                                Capsule()
-                                    .fill(Color.orange.opacity(0.82))
-                                    .frame(width: max(8, geo.size.width * CGFloat(mid) / CGFloat(total)))
-                            }
-                            if over60 > 0 {
-                                Capsule()
-                                    .fill(Color.red.opacity(0.75))
-                                    .frame(width: max(8, geo.size.width * CGFloat(over60) / CGFloat(total)))
-                            }
+        return SukunCard {
+            SukunEyebrow(text: loc.t("insights.sittingEyebrow", fallback: "SITTING BOUTS"))
+
+            if hasData {
+                GeometryReader { geo in
+                    HStack(spacing: 3) {
+                        if under30 > 0 {
+                            Capsule()
+                                .fill(Color.green.opacity(0.84))
+                                .frame(width: max(8, geo.size.width * CGFloat(under30) / CGFloat(total)))
+                        }
+                        if mid > 0 {
+                            Capsule()
+                                .fill(Color.orange.opacity(0.84))
+                                .frame(width: max(8, geo.size.width * CGFloat(mid) / CGFloat(total)))
+                        }
+                        if over60 > 0 {
+                            Capsule()
+                                .fill(Color.red.opacity(0.78))
+                                .frame(width: max(8, geo.size.width * CGFloat(over60) / CGFloat(total)))
                         }
                     }
-                    .frame(height: 10)
-
-                    HStack(spacing: 14) {
-                        boutLegend(color: .green, label: "< 30m", count: under30)
-                        boutLegend(color: .orange, label: "30–60m", count: mid)
-                        boutLegend(color: .red.opacity(0.8), label: "60m+", count: over60)
-                    }
-                } else {
-                    Text("Sitting bouts appear here as you finish breaks or step away during work.")
-                        .font(.system(size: 11.5, design: .rounded))
-                        .foregroundStyle(.secondary)
                 }
+                .frame(height: 10)
 
-                Text("Breaking sitting bouts under 30–60 minutes keeps circulation and focus steady without requiring long breaks.")
-                    .font(.system(size: 10.5, design: .rounded))
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 16) {
+                    boutLegend(color: .green, label: loc.t("insights.under30", fallback: "Under 30m"), count: under30)
+                    boutLegend(color: .orange, label: loc.t("insights.between30And60", fallback: "30–60m"), count: mid)
+                    boutLegend(color: .red.opacity(0.85), label: loc.t("insights.over60", fallback: "60m+"), count: over60)
+                }
+            } else {
+                Text(loc.t("common.notEnoughData", fallback: "Sitting bouts appear here as you finish breaks or step away during work."))
+                    .font(SukunType.callout)
+                    .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
+
+            Text(loc.t("insights.sittingBody", fallback: "Bouts under 30 minutes carry meaningfully lower cardiometabolic risk than unbroken 60-minute blocks."))
+                .font(SukunType.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func boutLegend(color: Color, label: String, count: Int) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
             Text(label)
-                .font(.system(size: 11, design: .rounded))
+                .font(SukunType.caption)
                 .foregroundStyle(.secondary)
             Text("\(count)")
-                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
         }
     }
 
@@ -199,54 +201,54 @@ struct InsightsView: View {
         let maxCount = max(1, regionTotals.map(\.count).max() ?? 1)
         let leastStretched = regionTotals.last?.region
 
-        return GroupBox("Body Region Balance") {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(regionTotals.prefix(6), id: \.region) { item in
-                    HStack(spacing: 8) {
-                        Image(systemName: item.region.sfSymbol)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.orange)
-                            .frame(width: 16)
+        return SukunCard {
+            SukunEyebrow(text: loc.t("insights.regionsEyebrow", fallback: "BODY REGION BALANCE"))
 
-                        Text(item.region.displayName)
-                            .font(.system(size: 11.5, design: .rounded))
-                            .frame(width: 112, alignment: .leading)
+            ForEach(regionTotals.prefix(6), id: \.region) { item in
+                HStack(spacing: 8) {
+                    Image(systemName: item.region.sfSymbol)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.orange)
+                        .frame(width: 18)
 
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(.quaternary.opacity(0.5))
-                                if item.count > 0 {
-                                    Capsule()
-                                        .fill(Color.orange.opacity(0.78))
-                                        .frame(width: max(6, geo.size.width * CGFloat(item.count) / CGFloat(maxCount)))
-                                }
+                    Text(ContentText.bodyRegion(item.region))
+                        .font(SukunType.captionMedium)
+                        .frame(width: 132, alignment: .leading)
+                        .lineLimit(1)
+
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.quaternary.opacity(0.5))
+                            if item.count > 0 {
+                                Capsule()
+                                    .fill(Color.orange.opacity(0.80))
+                                    .frame(width: max(6, geo.size.width * CGFloat(item.count) / CGFloat(maxCount)))
                             }
                         }
-                        .frame(height: 7)
-
-                        Text("\(item.count)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, alignment: .trailing)
                     }
-                }
+                    .frame(height: 7)
 
-                if let region = leastStretched {
-                    HStack {
-                        Text("Could use gentle care: \(region.displayName)")
-                            .font(.system(size: 11, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Stretch \(region.displayName)") {
-                            coordinator.triggerStretch(for: region)
-                        }
-                        .font(.system(size: 11))
-                        .buttonStyle(.bordered)
-                    }
-                    .padding(.top, 4)
+                    Text("\(item.count)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, alignment: .trailing)
                 }
             }
-            .padding(.vertical, 4)
+
+            if let region = leastStretched {
+                HStack {
+                    Text(ContentText.bodyRegion(region))
+                        .font(SukunType.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("\(loc.t("common.startNow", fallback: "Start")) · \(ContentText.bodyRegion(region))") {
+                        coordinator.triggerStretch(for: region)
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+                }
+                .padding(.top, 4)
+            }
         }
     }
 
@@ -255,158 +257,162 @@ struct InsightsView: View {
     private var privatePrayerRhythmCard: some View {
         let sevenDayRecords = coordinator.history.recentRecords(days: 7)
 
-        return GroupBox("Private Prayer Rhythm (Last 7 Days)") {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 0) {
-                    Text("Day")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+        return SukunCard(accentColor: .teal) {
+            SukunEyebrow(text: loc.t("insights.prayerEyebrow", fallback: "PRIVATE PRAYER RHYTHM"), color: .teal)
+
+            HStack(spacing: 0) {
+                Text("Day")
+                    .font(SukunType.captionMedium)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .leading)
+
+                ForEach(PrayerName.obligatoryPrayers) { prayer in
+                    Text(ContentText.prayerName(prayer))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
-                        .frame(width: 52, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .lineLimit(1)
+                }
+            }
+
+            ForEach(sevenDayRecords) { record in
+                let doneSet = record.completedPrayerSet
+                HStack(spacing: 0) {
+                    Text(shortDayLabel(record.dateKey))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 56, alignment: .leading)
 
                     ForEach(PrayerName.obligatoryPrayers) { prayer in
-                        Text(prayer.displayName)
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
+                        let done = doneSet.contains(prayer)
+                        Circle()
+                            .fill(done ? Color.teal.opacity(0.88) : Color.secondary.opacity(0.20))
+                            .frame(width: 10, height: 10)
                             .frame(maxWidth: .infinity)
+                            .help("\(record.dateKey) · \(ContentText.prayerName(prayer))")
                     }
                 }
-
-                ForEach(sevenDayRecords) { record in
-                    let doneSet = record.completedPrayerSet
-                    HStack(spacing: 0) {
-                        Text(shortDayLabel(record.dateKey))
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 52, alignment: .leading)
-
-                        ForEach(PrayerName.obligatoryPrayers) { prayer in
-                            let done = doneSet.contains(prayer)
-                            Circle()
-                                .fill(done ? Color.teal.opacity(0.85) : Color.secondary.opacity(0.18))
-                                .frame(width: 9, height: 9)
-                                .frame(maxWidth: .infinity)
-                                .help("\(record.dateKey) · \(prayer.displayName)")
-                        }
-                    }
-                }
-
-                Text("Stored privately on this Mac only — quiet personal reflection, never scored.")
-                    .font(.system(size: 10, design: .rounded))
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 2)
             }
-            .padding(.vertical, 4)
+
+            Text("Stored privately on this Mac only — quiet personal reflection, never scored.")
+                .font(SukunType.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
         }
     }
 
-    // MARK: - AI Reflection & Interactive Multi-Turn Streaming Coach
+    // MARK: - Apple FoundationModels On-Device Reflection & Coach
 
     private var reflectionAndCoachCard: some View {
-        GroupBox("On-Device Break Coach") {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
+        SukunCard {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    SukunEyebrow(text: loc.t("insights.coachEyebrow", fallback: "SUKUN COACH"))
                     Label(coordinator.coachAvailability.label, systemImage: "sparkles")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .font(SukunType.caption)
                         .foregroundStyle(.secondary)
-                    Spacer()
-
-                    if !coordinator.coachMessages.isEmpty {
-                        Button("New Chat") {
-                            coordinator.resetCoachChat()
-                        }
-                        .font(.system(size: 11))
-                        .buttonStyle(.bordered)
-                        .disabled(coordinator.isAskingCoach)
-                    }
-
-                    Button {
-                        isRefreshingReflection = true
-                        Task {
-                            await coordinator.refreshDailyReflection()
-                            isRefreshingReflection = false
-                        }
-                    } label: {
-                        if isRefreshingReflection {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("Refresh Reflection", systemImage: "arrow.clockwise")
-                                .font(.system(size: 11))
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(isRefreshingReflection)
                 }
 
-                if let summary = coordinator.dailySummary, !summary.isEmpty {
-                    Text(summary)
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(.orange.opacity(0.08)))
-                }
-
-                // Quick one-tap coaching chips
-                HStack(spacing: 6) {
-                    quickChip("Stretch my neck")
-                    quickChip("Eye relief")
-                    quickChip("Busy 45m")
-                    if coordinator.preferences.prayer.isEnabled {
-                        quickChip("Next prayer?")
-                    }
-                }
+                Spacer()
 
                 if !coordinator.coachMessages.isEmpty {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(coordinator.coachMessages) { message in
-                                    coachMessageBubble(message)
-                                        .id(message.id)
-                                }
+                    Button("New Chat") {
+                        coordinator.resetCoachChat()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+                    .disabled(coordinator.isAskingCoach)
+                }
+
+                Button {
+                    isRefreshingReflection = true
+                    Task {
+                        await coordinator.refreshDailyReflection()
+                        isRefreshingReflection = false
+                    }
+                } label: {
+                    if isRefreshingReflection {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label(loc.t("common.refresh", fallback: "Refresh"), systemImage: "arrow.clockwise")
+                            .font(SukunType.captionMedium)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isRefreshingReflection)
+            }
+
+            if let summary = coordinator.dailySummary, !summary.isEmpty {
+                Text(summary)
+                    .font(SukunType.callout)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: SukunRadius.control).fill(.orange.opacity(0.08)))
+            }
+
+            HStack(spacing: 6) {
+                quickChip(loc.t("insights.coachChipStretch", fallback: "What should I stretch?"))
+                quickChip(loc.t("insights.coachChipPlan", fallback: "Plan my afternoon"))
+                quickChip(loc.t("insights.coachChipNeck", fallback: "Why does my neck ache?"))
+                if coordinator.preferences.prayer.isEnabled {
+                    quickChip("Next prayer?")
+                }
+            }
+
+            if !coordinator.coachMessages.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(coordinator.coachMessages) { message in
+                                coachMessageBubble(message)
+                                    .id(message.id)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 2)
                         }
-                        .frame(maxHeight: 190)
-                        .onChange(of: coordinator.coachMessages.count) { _, _ in
-                            if let lastID = coordinator.coachMessages.last?.id {
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 2)
+                    }
+                    .frame(maxHeight: 190)
+                    .onChange(of: coordinator.coachMessages.count) { _, _ in
+                        if let lastID = coordinator.coachMessages.last?.id {
+                            if reduceMotion {
+                                proxy.scrollTo(lastID, anchor: .bottom)
+                            } else {
                                 withAnimation(.easeOut(duration: 0.2)) {
                                     proxy.scrollTo(lastID, anchor: .bottom)
                                 }
                             }
                         }
-                        .onChange(of: coordinator.coachChatReply) { _, _ in
-                            if let lastID = coordinator.coachMessages.last?.id {
-                                proxy.scrollTo(lastID, anchor: .bottom)
-                            }
+                    }
+                    .onChange(of: coordinator.coachChatReply) { _, _ in
+                        if let lastID = coordinator.coachMessages.last?.id {
+                            proxy.scrollTo(lastID, anchor: .bottom)
                         }
                     }
-                }
-
-                HStack(spacing: 6) {
-                    TextField("Ask coach (e.g. 'stretch my neck', 'next prayer?', 'busy 30m')", text: $coachInput)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12))
-                        .onSubmit { submitCoach() }
-
-                    Button {
-                        submitCoach()
-                    } label: {
-                        if coordinator.isAskingCoach {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 11.5))
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .disabled(coachInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.isAskingCoach)
                 }
             }
-            .padding(.vertical, 4)
+
+            HStack(spacing: 6) {
+                TextField(loc.t("insights.coachAsk", fallback: "Ask on-device coach…"), text: $coachInput)
+                    .textFieldStyle(.roundedBorder)
+                    .font(SukunType.callout)
+                    .onSubmit { submitCoach() }
+
+                Button {
+                    submitCoach()
+                } label: {
+                    if coordinator.isAskingCoach {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 12))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .disabled(coachInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.isAskingCoach)
+            }
         }
     }
 
@@ -421,12 +427,12 @@ struct InsightsView: View {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text("Thinking…")
-                            .font(.system(size: 11.5, design: .rounded))
+                            .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                     }
                 } else {
                     Text(message.text)
-                        .font(.system(size: 12, design: .rounded))
+                        .font(SukunType.callout)
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -434,7 +440,7 @@ struct InsightsView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: SukunRadius.control, style: .continuous)
                     .fill(isUser ? Color.orange.opacity(0.16) : Color.secondary.opacity(0.12))
             )
 
@@ -446,7 +452,7 @@ struct InsightsView: View {
         Button(text) {
             Task { await coordinator.askCoach(text) }
         }
-        .font(.system(size: 11, design: .rounded))
+        .font(SukunType.caption)
         .buttonStyle(.bordered)
         .disabled(coordinator.isAskingCoach)
     }

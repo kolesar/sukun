@@ -3,27 +3,34 @@ import SukunCore
 import SwiftUI
 
 enum SettingsLayout {
-    static let width: CGFloat = 360
-    static let height: CGFloat = 460
+    static let width: CGFloat = 372
+    static let height: CGFloat = 480
     static var popoverSize: NSSize { NSSize(width: width, height: height) }
 }
 
 /// Slim, glanceable menu-bar popover for daily telemetry, 1-click actions, and quick Coach check-ins.
-/// Full configuration, Exercise Library, and 7/30-day Insights live in the dedicated Settings window.
+/// Full configuration, Exercise Library, and 7/30-day Insights live in the dedicated Dashboard window.
 struct SettingsView: View {
     @Bindable var coordinator: AppCoordinator
     var onOpenDashboard: ((DashboardSection) -> Void)? = nil
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var coachPromptText: String = ""
+
+    private var loc: LocalizationController { coordinator.localization }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerSection
 
-            Divider()
+            SukunDivider()
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if coordinator.updates.hasVisibleUpdate, let update = coordinator.updates.availableUpdate {
+                        updateAvailableBanner(update)
+                    }
+
                     telemetryCard
 
                     if coordinator.preferences.prayer.isEnabled {
@@ -38,12 +45,13 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Divider()
+            SukunDivider()
 
             footerSection
         }
         .frame(width: SettingsLayout.width, height: SettingsLayout.height, alignment: .topLeading)
         .clipped()
+        .environment(\.layoutDirection, loc.layoutDirection)
     }
 
     // MARK: - Header
@@ -51,14 +59,12 @@ struct SettingsView: View {
     private var headerSection: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Sukun")
-                    .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                Text(loc.t("app.name", fallback: "Sukun"))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 7, height: 7)
+                    SukunStatusDot(color: statusColor, size: 7, pulse: false)
                     Text(coordinator.mode.statusTitle)
-                        .font(.system(size: 11, design: .rounded))
+                        .font(SukunType.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -85,6 +91,56 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Update Banner
+
+    private func updateAvailableBanner(_ update: AvailableUpdate) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.orange)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Sukun \(update.displayVersion) available")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text("Review release notes & update")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Button("Update") {
+                onOpenDashboard?(.about)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .controlSize(.small)
+
+            Button {
+                coordinator.updates.dismissBannerForSession()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss for now")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.orange.opacity(contrast == .increased ? 0.18 : 0.11))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.orange.opacity(contrast == .increased ? 0.55 : 0.28), lineWidth: 1)
+        )
+    }
+
     // MARK: - Live Telemetry
 
     private var telemetryCard: some View {
@@ -95,21 +151,20 @@ struct SettingsView: View {
 
         return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Next stretch")
-                        .font(.system(size: 10.5, weight: .medium))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc.t("status.untilNextReset", fallback: "Next stretch"))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
                     Text(SettingsFormatters.stretchCountdown(coordinator.secondsUntilNextStretch))
-                        .font(.system(size: 20, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
+                        .font(SukunType.metricMedium)
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text("Sitting bout")
-                        .font(.system(size: 10.5, weight: .medium))
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(loc.t("overview.sittingBouts", fallback: "Sitting bout"))
+                        .font(SukunType.captionMedium)
                         .foregroundStyle(.secondary)
                     Text("\(sittingMins) / \(capMins) min")
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(sittingMins >= 60 ? .orange : .primary)
                 }
             }
@@ -118,20 +173,27 @@ struct SettingsView: View {
                 .tint(sittingTint)
 
             HStack(spacing: 8) {
-                StatBadge(title: "Stretches", value: "\(coordinator.stats.stretchesCompleted)", icon: "figure.cooldown")
-                StatBadge(title: "Eyes", value: "\(coordinator.stats.eyeResetsCompleted)", icon: "eye.fill")
-                StatBadge(title: "Away", value: "\(coordinator.stats.naturalBreaksCredited)", icon: "cup.and.saucer.fill")
+                StatBadge(title: loc.t("overview.breaks", fallback: "Breaks"), value: "\(coordinator.stats.stretchesCompleted)", icon: "figure.cooldown")
+                StatBadge(title: loc.t("overview.eyeReset", fallback: "Eyes"), value: "\(coordinator.stats.eyeResetsCompleted)", icon: "eye.fill")
+                StatBadge(title: loc.t("overview.natural", fallback: "Away"), value: "\(coordinator.stats.naturalBreaksCredited)", icon: "cup.and.saucer.fill")
             }
 
             if let banner = coordinator.integrations.scheduleInsight.summaryBanner {
                 Label(banner, systemImage: "calendar.badge.clock")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .font(SukunType.captionMedium)
                     .foregroundStyle(.blue)
                     .lineLimit(2)
             }
         }
         .padding(11)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.48)))
+        .background(
+            RoundedRectangle(cornerRadius: SukunRadius.card, style: .continuous)
+                .fill(.quaternary.opacity(contrast == .increased ? 0.72 : 0.48))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: SukunRadius.card, style: .continuous)
+                .strokeBorder(SukunColor.cardBorder(contrast: contrast), lineWidth: 1)
+        )
     }
 
     // MARK: - Compact Prayer Banner
@@ -142,21 +204,21 @@ struct SettingsView: View {
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 Image(systemName: status.nextPrayer?.prayer.sfSymbol ?? "moon.stars.fill")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.teal)
 
                 if let next = status.nextPrayer, let until = status.timeUntilNextPrayer {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(next.prayer.displayName) · \(SettingsFormatters.prayerClock(next.effectiveTime, preferences: coordinator.preferences.prayer))")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        Text("in \(SettingsFormatters.prayerCountdown(until)) · \(status.locationLabel)")
-                            .font(.system(size: 10.5, design: .rounded))
+                        Text("\(ContentText.prayerName(next.prayer)) · \(SettingsFormatters.prayerClock(next.effectiveTime, preferences: coordinator.preferences.prayer))")
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        Text("\(loc.f("popover.inCountdown", SettingsFormatters.prayerCountdown(until), fallback: "in \(SettingsFormatters.prayerCountdown(until))")) · \(status.locationLabel)")
+                            .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 } else {
-                    Text(coordinator.prayer.statusMessage ?? "Prayer First active")
-                        .font(.system(size: 11.5, design: .rounded))
+                    Text(coordinator.prayer.statusMessage ?? loc.t("nav.prayerFirst", fallback: "Prayer First"))
+                        .font(SukunType.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -164,17 +226,17 @@ struct SettingsView: View {
 
                 if let current = status.currentWindow,
                    !status.completedPrayersToday.contains(current.prayer) {
-                    Button("Mark \(current.prayer.displayName)") {
+                    Button("\(loc.t("common.mark", fallback: "Mark")) \(ContentText.prayerName(current.prayer))") {
                         coordinator.markPrayerCompleted(current.prayer)
                     }
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(SukunType.captionMedium)
                     .buttonStyle(.borderedProminent)
                     .tint(.teal)
                 } else {
-                    Button("Times") {
+                    Button(loc.t("nav.prayerFirst", fallback: "Times")) {
                         onOpenDashboard?(.prayer)
                     }
-                    .font(.system(size: 10.5))
+                    .font(SukunType.captionMedium)
                     .buttonStyle(.bordered)
                 }
             }
@@ -183,23 +245,23 @@ struct SettingsView: View {
                 let isDone = status.completedPrayersToday.contains(current.prayer)
                 HStack {
                     Label(
-                        isDone ? "\(current.prayer.displayName) prayed" : "\(current.prayer.displayName) active",
+                        isDone ? "\(ContentText.prayerName(current.prayer)) ✓" : ContentText.prayerName(current.prayer),
                         systemImage: isDone ? "checkmark.circle.fill" : "clock.fill"
                     )
-                    .font(.system(size: 10, weight: .medium))
+                    .font(SukunType.captionMedium)
                     .foregroundStyle(isDone ? .green : .teal)
                     Spacer()
-                    Text("ends in \(SettingsFormatters.prayerCountdown(remaining))")
-                        .font(.system(size: 10, design: .monospaced))
+                    Text(loc.f("prayerHud.left", SettingsFormatters.prayerCountdown(remaining), fallback: "\(SettingsFormatters.prayerCountdown(remaining)) left"))
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.teal.opacity(0.09)))
+        .background(RoundedRectangle(cornerRadius: SukunRadius.card, style: .continuous).fill(.teal.opacity(0.09)))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(.teal.opacity(0.20), lineWidth: 1)
+            RoundedRectangle(cornerRadius: SukunRadius.card, style: .continuous)
+                .stroke(.teal.opacity(contrast == .increased ? 0.5 : 0.24), lineWidth: 1)
         )
     }
 
@@ -211,8 +273,8 @@ struct SettingsView: View {
                 Button {
                     coordinator.triggerStretchNow()
                 } label: {
-                    Label("Stretch Now", systemImage: "figure.cooldown")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    Label(loc.t("popover.takeBreak", fallback: "Stretch Now"), systemImage: "figure.cooldown")
+                        .font(SukunType.captionMedium)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -222,7 +284,7 @@ struct SettingsView: View {
                     coordinator.triggerEyeResetNow()
                 } label: {
                     Label("20-20-20", systemImage: "eye")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(SukunType.captionMedium)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -233,17 +295,17 @@ struct SettingsView: View {
                     Button {
                         coordinator.clearManualPause()
                     } label: {
-                        Text("Resume Now")
-                            .font(.system(size: 11.5))
+                        Text(loc.t("common.resume", fallback: "Resume"))
+                            .font(SukunType.captionMedium)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                 } else {
                     Button {
-                        coordinator.pauseFor(minutes: 60)
+                        coordinator.pauseFor(minutes: 45)
                     } label: {
-                        Text("Pause 1h")
-                            .font(.system(size: 11.5))
+                        Text(loc.t("dashboard.pause45", fallback: "Pause 45m"))
+                            .font(SukunType.captionMedium)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -252,8 +314,8 @@ struct SettingsView: View {
                 Button {
                     coordinator.resetTimers()
                 } label: {
-                    Text("Reset")
-                        .font(.system(size: 11.5))
+                    Text(loc.t("common.refresh", fallback: "Reset"))
+                        .font(SukunType.captionMedium)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -265,17 +327,17 @@ struct SettingsView: View {
 
     private var quickCoachSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                coachQuickChip("Sore neck")
-                coachQuickChip("Eye relief")
+            HStack(spacing: 6) {
+                coachQuickChip(loc.t("insights.coachChipStretch", fallback: "What to stretch?"))
+                coachQuickChip("20-20-20")
                 coachQuickChip("Busy 30m")
                 Spacer(minLength: 0)
             }
 
             HStack(spacing: 6) {
-                TextField("Ask coach…", text: $coachPromptText)
+                TextField(loc.t("insights.coachAsk", fallback: "Ask coach…"), text: $coachPromptText)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11))
+                    .font(SukunType.caption)
                     .onSubmit { submitCoachPrompt() }
 
                 Button {
@@ -285,7 +347,7 @@ struct SettingsView: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Image(systemName: "paperplane.fill")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 12))
                     }
                 }
                 .buttonStyle(.bordered)
@@ -294,13 +356,13 @@ struct SettingsView: View {
 
             if let reply = coordinator.coachChatReply, !reply.isEmpty {
                 Text(reply)
-                    .font(.system(size: 11, design: .rounded))
+                    .font(SukunType.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.45)))
+                    .background(RoundedRectangle(cornerRadius: SukunRadius.chip).fill(.quaternary.opacity(0.45)))
             }
         }
     }
@@ -309,9 +371,9 @@ struct SettingsView: View {
         Button(text) {
             Task { await coordinator.askCoach(text) }
         }
-        .font(.system(size: 10.5, design: .rounded))
+        .font(SukunType.caption)
         .padding(.horizontal, 8)
-        .padding(.vertical, 3.5)
+        .padding(.vertical, 4)
         .background(Capsule().fill(.quaternary.opacity(0.65)))
         .buttonStyle(.plain)
         .disabled(coordinator.isAskingCoach)
@@ -329,31 +391,31 @@ struct SettingsView: View {
     private var footerSection: some View {
         HStack(spacing: 10) {
             Button {
-                onOpenDashboard?(.insights)
+                onOpenDashboard?(.overview)
             } label: {
-                Label("Insights", systemImage: "chart.bar.xaxis")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-
-            Button {
-                onOpenDashboard?(.general)
-            } label: {
-                Label("Settings…", systemImage: "gearshape")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                Label(loc.t("popover.dashboard", fallback: "Dashboard"), systemImage: "sun.horizon")
+                    .font(SukunType.captionMedium)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
 
+            Button {
+                onOpenDashboard?(.general)
+            } label: {
+                Label(loc.t("nav.general", fallback: "General"), systemImage: "gearshape")
+                    .font(SukunType.captionMedium)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+
             Spacer(minLength: 4)
 
-            Button("Quit") {
+            Button(loc.t("common.quit", fallback: "Quit")) {
                 NSApp.terminate(nil)
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(SukunType.captionMedium)
             .buttonStyle(.plain)
-            .foregroundStyle(.red.opacity(0.82))
+            .foregroundStyle(.red.opacity(0.85))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)

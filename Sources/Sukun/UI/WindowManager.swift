@@ -148,11 +148,12 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     // MARK: - Dedicated Settings / Dashboard & Onboarding Windows
 
-    func openDashboardWindow(section: DashboardSection = .general) {
+    func openDashboardWindow(section: DashboardSection = .overview) {
         closePopover()
         dashboardRouter.selectedSection = section
 
         if let existing = dashboardWindow {
+            existing.title = coordinator.localization.t("app.name", fallback: "Sukun")
             NSApp.setActivationPolicy(.regular)
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -168,13 +169,14 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         )
         let hostingController = NSHostingController(rootView: rootView)
         let window = NSWindow(contentViewController: hostingController)
-        window.title = "Sukun Settings & Insights"
+        window.title = coordinator.localization.t("app.name", fallback: "Sukun")
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 840, height: 640))
-        window.minSize = NSSize(width: 740, height: 540)
+        window.setContentSize(NSSize(width: 880, height: 660))
+        window.minSize = NSSize(width: 760, height: 560)
         window.center()
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.contentView?.userInterfaceLayoutDirection = coordinator.localization.isRightToLeft ? .rightToLeft : .leftToRight
         dashboardWindow = window
 
         NSApp.setActivationPolicy(.regular)
@@ -185,6 +187,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
     func showOnboardingWindow() {
         closePopover()
         if let existing = onboardingWindow {
+            existing.title = coordinator.localization.t("window.onboarding", fallback: "Welcome to Sukun")
             NSApp.setActivationPolicy(.regular)
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -198,9 +201,9 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         }
         let hostingController = NSHostingController(rootView: rootView)
         let window = NSWindow(contentViewController: hostingController)
-        window.title = "Welcome to Sukun"
+        window.title = coordinator.localization.t("window.onboarding", fallback: "Welcome to Sukun")
         window.styleMask = [.titled, .closable]
-        window.setContentSize(NSSize(width: 500, height: 460))
+        window.setContentSize(NSSize(width: 520, height: 500))
         window.center()
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -368,14 +371,20 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         }
         button.image = statusSymbolImage(named: symbolName)
         let mins = max(0, Int(secondsUntilStretch / 60))
+        let updateSuffix: String
+        if let update = coordinator.updates.availableUpdate {
+            updateSuffix = " · Update \(update.displayVersion) available"
+        } else {
+            updateSuffix = ""
+        }
         if coordinator.preferences.prayer.isEnabled,
            let nextPrayer = prayerStatus.nextPrayer,
            let untilPrayer = prayerStatus.timeUntilNextPrayer {
             let pMins = max(0, Int(untilPrayer / 60))
             let prayerText = pMins >= 60 ? "\(pMins / 60)h \(pMins % 60)m" : "\(pMins)m"
-            button.toolTip = "Sukun — \(mode.statusTitle) (stretch ~\(mins)m · \(nextPrayer.prayer.displayName) in \(prayerText))"
+            button.toolTip = "Sukun — \(mode.statusTitle) (stretch ~\(mins)m · \(ContentText.prayerName(nextPrayer.prayer)) in \(prayerText))\(updateSuffix)"
         } else {
-            button.toolTip = "Sukun — \(mode.statusTitle) (next stretch ~\(mins)m)"
+            button.toolTip = "Sukun — \(mode.statusTitle) (next stretch ~\(mins)m)\(updateSuffix)"
         }
     }
 
@@ -413,8 +422,9 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
                 self?.coordinator.skipPendingBreak(kind: kind)
             }
         )
+        .environment(\.layoutDirection, coordinator.localization.layoutDirection)
 
-        nudgePanel = makeFloatingPanel(rootView: view, width: 368, minHeight: 160, bottomAnchorY: nil)
+        nudgePanel = makeFloatingPanel(rootView: view, width: 376, minHeight: 168, bottomAnchorY: nil)
     }
 
     func dismissNudgeHUD() {
@@ -442,9 +452,10 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
                 self?.dismissPrayerHUD()
             }
         )
+        .environment(\.layoutDirection, coordinator.localization.layoutDirection)
 
         let stackedBottomY = nudgePanel.map { $0.frame.maxY + 12 }
-        prayerNudgePanel = makeFloatingPanel(rootView: view, width: 376, minHeight: 170, bottomAnchorY: stackedBottomY)
+        prayerNudgePanel = makeFloatingPanel(rootView: view, width: 384, minHeight: 176, bottomAnchorY: stackedBottomY)
     }
 
     func dismissPrayerHUD() {
@@ -472,8 +483,10 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         let finalRect = NSRect(x: originX, y: finalOriginY, width: width, height: height)
         let startRect = NSRect(x: originX, y: finalOriginY - 12, width: width, height: height)
 
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
         let panel = NudgePanel(
-            contentRect: startRect,
+            contentRect: reduceMotion ? finalRect : startRect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -484,16 +497,18 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
-        panel.alphaValue = 0
+        panel.alphaValue = reduceMotion ? 1.0 : 0
         hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
         panel.contentView = hostingView
         panel.orderFrontRegardless()
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.24
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrame(finalRect, display: true)
-            panel.animator().alphaValue = 1.0
+        if !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.24
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(finalRect, display: true)
+                panel.animator().alphaValue = 1.0
+            }
         }
 
         return panel
@@ -512,9 +527,11 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
             let session = currentOverlaySession ?? makeOverlaySessionState()
             session.isPaused = false
             session.dhikrLanguage = coordinator.preferences.prayer.dhikrLanguage
+            session.appLanguageCode = coordinator.localization.activeLanguageCode
             currentOverlaySession = session
             interactiveWindow.contentView = PassthroughHostingView(
                 rootView: makeOverlayView(recommendation: recommendation, animateEntrance: false, session: session)
+                    .environment(\.layoutDirection, coordinator.localization.layoutDirection)
             )
             interactiveWindow.makeKeyAndOrderFront(nil)
             interactiveWindow.makeFirstResponder(interactiveWindow.contentView)
@@ -557,6 +574,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
                 interactiveOverlayWindow = window
                 window.contentView = PassthroughHostingView(
                     rootView: makeOverlayView(recommendation: recommendation, animateEntrance: true, session: session)
+                        .environment(\.layoutDirection, coordinator.localization.layoutDirection)
                 )
             } else {
                 window.contentView = PassthroughHostingView(
@@ -622,6 +640,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
             calmTimerMode: coordinator.preferences.calmTimerMode,
             showDhikr: coordinator.preferences.prayer.showDhikrInStretchOverlay,
             dhikrLanguage: coordinator.preferences.prayer.dhikrLanguage,
+            appLanguageCode: coordinator.localization.activeLanguageCode,
             currentDhikr: coordinator.prayer.pickInitialOverlayDhikr(
                 mode: coordinator.preferences.prayer.dhikrRotationMode,
                 preferredCategories: coordinator.preferredDhikrCategories()
