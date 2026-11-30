@@ -51,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.onDismissPrayerAlert = { [weak self] in
             self?.windowManager.dismissPrayerHUD()
         }
+        coordinator.onOpenUpdateWindow = { [weak self] in
+            self?.windowManager.openDashboardWindow(section: .about)
+        }
 
         windowManager.installStatusBarAndPopover()
 
@@ -81,6 +84,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowManager?.tearDown()
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            windowManager.openDashboardWindow(section: .overview)
+        }
+        return true
+    }
+
     private func setupMainMenu() {
         let mainMenu = NSMenu()
         let appMenuItem = NSMenuItem()
@@ -92,6 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsItem = NSMenuItem(title: "Settings & Insights…", action: #selector(handleMenuSettings), keyEquivalent: ",")
         settingsItem.target = self
         appMenu.addItem(settingsItem)
+
+        let checkUpdatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(handleMenuCheckForUpdates), keyEquivalent: "")
+        checkUpdatesItem.target = self
+        appMenu.addItem(checkUpdatesItem)
 
         appMenu.addItem(.separator())
 
@@ -108,6 +122,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleMenuSettings() {
         windowManager.openDashboardWindow(section: .general)
+    }
+
+    @objc private func handleMenuCheckForUpdates() {
+        windowManager.openDashboardWindow(section: .about)
+        Task { @MainActor [weak self] in
+            await self?.coordinator.checkForUpdatesNow()
+        }
     }
 
     @objc private func handleMenuClose() {

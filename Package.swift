@@ -19,7 +19,10 @@ let package = Package(
     targets: [
         .target(
             name: "SukunCore",
-            path: "Sources/SukunCore"
+            path: "Sources/SukunCore",
+            resources: [
+                .copy("Resources")
+            ]
         ),
         .executableTarget(
             name: "Sukun",

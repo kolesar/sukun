@@ -12,6 +12,7 @@ final class OverlaySessionState {
     var calmTimerMode: Bool
     var showDhikr: Bool
     var dhikrLanguage: DhikrLanguage
+    var appLanguageCode: String
     var currentDhikr: DhikrItem
 
     init(
@@ -20,7 +21,8 @@ final class OverlaySessionState {
         calmTimerMode: Bool = false,
         sessionMuted: Bool = false,
         showDhikr: Bool = false,
-        dhikrLanguage: DhikrLanguage = .english,
+        dhikrLanguage: DhikrLanguage = .followApp,
+        appLanguageCode: String = Loc.currentCode,
         currentDhikr: DhikrItem = DhikrLibrary.items[0]
     ) {
         self.breathCadence = breathCadence
@@ -29,6 +31,7 @@ final class OverlaySessionState {
         self.sessionMuted = sessionMuted
         self.showDhikr = showDhikr
         self.dhikrLanguage = dhikrLanguage
+        self.appLanguageCode = appLanguageCode
         self.currentDhikr = currentDhikr
     }
 }
@@ -53,6 +56,9 @@ struct OverlayView: View {
     var onToggleCalmTimer: ((Bool) -> Void)? = nil
     var onToggleDhikr: ((Bool) -> Void)? = nil
     var onNextDhikr: (() -> Void)? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var elapsedSeconds: Int = 0
     @State private var canDismiss = false
@@ -133,8 +139,8 @@ struct OverlayView: View {
         guard !list.isEmpty else {
             let fallback = ExercisePhase(
                 id: exercise.id,
-                headline: exercise.name.uppercased(),
-                cue: exercise.instructions,
+                headline: ContentText.exerciseName(exercise).uppercased(),
+                cue: ContentText.exerciseInstructions(exercise),
                 durationSeconds: totalDuration
             )
             return PhaseSnapshot(index: 0, phase: fallback, phaseElapsed: elapsedSeconds, phaseRemaining: secondsRemaining, phaseProgress: progress)
@@ -170,36 +176,38 @@ struct OverlayView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: session.isPaused)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: session.isPaused || reduceMotion)) { timeline in
             let bTime = currentBreathTime(at: timeline.date)
             let breathSample = session.breathCadence.sample(at: bTime)
+            let effectiveOpenness = reduceMotion ? 0.55 : breathSample.openness
             let snap = currentPhaseSnapshot
-            let chromeActive = isChromeActive(at: timeline.date)
+            let chromeActive = reduceMotion ? true : isChromeActive(at: timeline.date)
             let auraHue: Double = session.showDhikr ? 0.50 : 0.08
 
             ZStack {
-                Color(red: 0.04, green: 0.05, blue: 0.07).opacity(0.90)
+                Color(red: 0.04, green: 0.05, blue: 0.07)
+                    .opacity(contrast == .increased ? 0.96 : 0.90)
 
-                // Soft ambient radial aura locked 1:1 with the breathing cadence
+                // Soft ambient radial aura locked 1:1 with the breathing cadence (static when Reduce Motion is enabled)
                 RadialGradient(
                     colors: [
                         Color(hue: auraHue, saturation: 0.52, brightness: 0.34)
-                            .opacity(0.22 + 0.24 * breathSample.openness),
+                            .opacity(0.22 + 0.24 * effectiveOpenness),
                         Color.clear
                     ],
                     center: .center,
                     startRadius: 90,
                     endRadius: 680
                 )
-                .scaleEffect(0.92 + 0.24 * breathSample.openness)
+                .scaleEffect(reduceMotion ? 1.0 : 0.92 + 0.24 * effectiveOpenness)
 
                 VStack(spacing: 0) {
                     topControlBar
                         .padding(.horizontal, 28)
                         .padding(.top, 22)
                         .padding(.bottom, 6)
-                        .opacity(chromeActive ? 1.0 : 0.18)
-                        .animation(.easeInOut(duration: 0.45), value: chromeActive)
+                        .opacity(chromeActive ? 1.0 : 0.22)
+                        .animation(SukunMotion.gentle(reduceMotion: reduceMotion), value: chromeActive)
 
                     Spacer(minLength: 10)
 
@@ -208,7 +216,7 @@ struct OverlayView: View {
                         // Focus 1: Breath pacer + Hero synchronized posture visual
                         VStack(spacing: 14) {
                             breathHeader(sample: breathSample)
-                            heroStage(breathSample: breathSample, phaseSnapshot: snap)
+                            heroStage(breathSample: breathSample, effectiveOpenness: effectiveOpenness, phaseSnapshot: snap)
                         }
 
                         // Focus 2: Single distance-readable step command
@@ -229,13 +237,13 @@ struct OverlayView: View {
                     bottomActionDock
                         .padding(.top, 8)
                         .padding(.bottom, 10)
-                        .opacity(chromeActive ? 1.0 : 0.48)
-                        .animation(.easeInOut(duration: 0.45), value: chromeActive)
+                        .opacity(chromeActive ? 1.0 : 0.56)
+                        .animation(SukunMotion.gentle(reduceMotion: reduceMotion), value: chromeActive)
 
                     shortcutLegend
                         .padding(.bottom, 20)
-                        .opacity(chromeActive ? 0.52 : 0.0)
-                        .animation(.easeInOut(duration: 0.45), value: chromeActive)
+                        .opacity(chromeActive ? 0.72 : 0.0)
+                        .animation(SukunMotion.gentle(reduceMotion: reduceMotion), value: chromeActive)
                 }
                 .opacity(showContent ? 1 : 0)
             }
@@ -245,7 +253,7 @@ struct OverlayView: View {
                 }
             }
             .onChange(of: timeline.date) { _, newDate in
-                if session.isPaused {
+                if session.isPaused || reduceMotion {
                     lastBreathTick = nil
                 } else if let prev = lastBreathTick {
                     breathElapsed += min(0.1, max(0, newDate.timeIntervalSince(prev)))
@@ -258,7 +266,7 @@ struct OverlayView: View {
         .ignoresSafeArea()
         .onAppear {
             lastPointerMoveDate = Date()
-            if animateEntrance {
+            if animateEntrance && !reduceMotion {
                 withAnimation(.easeOut(duration: 0.35)) {
                     showContent = true
                 }
@@ -289,16 +297,16 @@ struct OverlayView: View {
     private var topControlBar: some View {
         HStack(spacing: 12) {
             if recommendation.generatedByAI {
-                Label("On-Device Coach", systemImage: "sparkles")
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.76))
+                Label(Loc.t("insights.coachEyebrow", fallback: "On-Device Coach"), systemImage: "sparkles")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.84))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .glassEffect(.regular, in: .capsule)
             } else {
-                Label(exercise.bodyRegion.displayName, systemImage: exercise.bodyRegion.sfSymbol)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.76))
+                Label(ContentText.bodyRegion(exercise.bodyRegion), systemImage: exercise.bodyRegion.sfSymbol)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.84))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .glassEffect(.regular, in: .capsule)
@@ -308,22 +316,22 @@ struct OverlayView: View {
 
             HStack(spacing: 8) {
                 Menu {
-                    Section("Breathing Pacer (B)") {
+                    Section(Loc.t("sound.breathPacing", fallback: "Breathing Pacer (B)")) {
                         ForEach(BreathCadence.allCases, id: \.self) { cadence in
                             Button {
                                 session.breathCadence = cadence
                                 onToggleBreathCadence?(cadence)
                             } label: {
                                 if session.breathCadence == cadence {
-                                    Label(cadence.displayName, systemImage: "checkmark")
+                                    Label(ContentText.breathCadence(cadence), systemImage: "checkmark")
                                 } else {
-                                    Text(cadence.displayName)
+                                    Text(ContentText.breathCadence(cadence))
                                 }
                             }
                         }
                     }
 
-                    Section("Audio & Guidance") {
+                    Section(Loc.t("nav.soundPacing", fallback: "Audio & Guidance")) {
                         Button {
                             session.voiceCoachEnabled.toggle()
                             onToggleVoiceCoach?(session.voiceCoachEnabled)
@@ -351,13 +359,13 @@ struct OverlayView: View {
                             onToggleCalmTimer?(session.calmTimerMode)
                         } label: {
                             Label(
-                                session.calmTimerMode ? "Show Countdown Timer (T)" : "Calm Timer Mode (T)",
+                                session.calmTimerMode ? "Show Countdown Timer (T)" : Loc.t("sound.calmTimer", fallback: "Calm Timer Mode (T)"),
                                 systemImage: session.calmTimerMode ? "timer" : "leaf.fill"
                             )
                         }
                     }
 
-                    Section("Mindful Dhikr") {
+                    Section(Loc.t("prayerPage.dhikrTitle", fallback: "Mindful Dhikr")) {
                         Button {
                             session.showDhikr.toggle()
                             onToggleDhikr?(session.showDhikr)
@@ -379,7 +387,7 @@ struct OverlayView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.88))
+                        .foregroundStyle(.white.opacity(0.90))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .glassEffect(.regular.interactive(), in: .capsule)
@@ -392,17 +400,17 @@ struct OverlayView: View {
                 Button(action: onSkip) {
                     HStack(spacing: 6) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text("Close")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(Loc.t("common.close", fallback: "Close"))
                     }
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.92))
                     .padding(.horizontal, 13)
                     .padding(.vertical, 7)
                     .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
-                .help("Close Overlay (Esc)")
+                .help(Loc.t("tooltip.skipEsc", fallback: "Close Overlay (Esc)"))
             }
         }
         .onHover { hovering in
@@ -414,29 +422,38 @@ struct OverlayView: View {
     // MARK: - Focus 1: Breath Header & Synchronized Hero Stage
 
     private func breathHeader(sample: BreathSample) -> some View {
-        VStack(spacing: 5) {
-            Text(session.isPaused ? "PAUSED · TAKE YOUR TIME" : sample.stage.label.uppercased())
-                .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                .tracking(3.6)
-                .foregroundStyle(session.isPaused ? .orange : .white.opacity(0.68))
+        let stanceText = exercise.requiresStanding
+            ? Loc.t("common.standing", fallback: "Standing").uppercased()
+            : Loc.t("common.seated", fallback: "Seated").uppercased()
 
-            Text(exercise.name)
-                .font(.system(size: 38, weight: .semibold, design: .rounded))
+        return VStack(spacing: 6) {
+            Text(session.isPaused
+                 ? Loc.t("common.pause", fallback: "Paused").uppercased()
+                 : ContentText.breathStage(sample.stage).uppercased())
+                .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                .tracking(3.2)
+                .foregroundStyle(session.isPaused ? .orange : .white.opacity(0.76))
+
+            Text(ContentText.exerciseName(exercise))
+                .font(.system(size: 36, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
 
-            Text(exercise.requiresStanding ? "STAND UP · MOVE GENTLY" : "SEATED OR STANDING")
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                .tracking(2.2)
-                .foregroundStyle(Color.orange.opacity(0.82))
+            Text(stanceText)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .tracking(2.0)
+                .foregroundStyle(Color.orange.opacity(0.88))
         }
     }
 
-    private func heroStage(breathSample: BreathSample, phaseSnapshot: PhaseSnapshot) -> some View {
-        let haloScale = 0.88 + 0.16 * breathSample.openness
-        let shimmerOpacity = breathSample.stage == .hold
-            ? 0.34 + 0.22 * sin(breathSample.stageProgress * .pi)
-            : 0.20 + 0.24 * breathSample.openness
+    private func heroStage(breathSample: BreathSample, effectiveOpenness: Double, phaseSnapshot: PhaseSnapshot) -> some View {
+        let haloScale = reduceMotion ? 1.0 : (0.88 + 0.16 * effectiveOpenness)
+        let ringScale = reduceMotion ? 1.0 : (0.92 + 0.10 * effectiveOpenness)
+        let shimmerOpacity = reduceMotion
+            ? 0.34
+            : (breathSample.stage == .hold
+               ? 0.34 + 0.22 * sin(breathSample.stageProgress * .pi)
+               : 0.20 + 0.24 * effectiveOpenness)
         let accentColor: Color = session.showDhikr ? .teal : .orange
 
         return ZStack {
@@ -445,7 +462,7 @@ struct OverlayView: View {
                 .fill(
                     RadialGradient(
                         colors: [
-                            accentColor.opacity(0.18 * breathSample.openness + 0.05),
+                            accentColor.opacity(0.18 * effectiveOpenness + 0.05),
                             accentColor.opacity(0.03),
                             .clear
                         ],
@@ -461,14 +478,14 @@ struct OverlayView: View {
             Circle()
                 .stroke(
                     Color.white.opacity(shimmerOpacity),
-                    style: StrokeStyle(lineWidth: 1.8, dash: breathSample.stage == .hold ? [4, 4] : [])
+                    style: StrokeStyle(lineWidth: 1.8, dash: breathSample.stage == .hold && !reduceMotion ? [4, 4] : [])
                 )
                 .frame(width: 222, height: 222)
-                .scaleEffect(0.92 + 0.10 * breathSample.openness)
+                .scaleEffect(ringScale)
 
             // Subtle progress track
             Circle()
-                .stroke(Color.white.opacity(0.09), lineWidth: 4.5)
+                .stroke(Color.white.opacity(contrast == .increased ? 0.22 : 0.10), lineWidth: 4.5)
                 .frame(width: 236, height: 236)
 
             // Smooth overall break progress arc
@@ -483,7 +500,7 @@ struct OverlayView: View {
                 )
                 .frame(width: 236, height: 236)
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.95), value: progress)
+                .animation(reduceMotion ? nil : .linear(duration: 0.95), value: progress)
 
             // Animated posture vector silhouette synced 1:1 with the breathing cadence
             ExerciseAnimationView(
@@ -491,13 +508,13 @@ struct OverlayView: View {
                 bodyRegion: exercise.bodyRegion,
                 activeSide: phaseSnapshot.phase.side,
                 isPaused: session.isPaused,
-                breathOpenness: breathSample.openness
+                breathOpenness: reduceMotion ? 0.55 : effectiveOpenness
             )
             .frame(width: 184, height: 184)
             .opacity(session.isPaused ? 0.42 : 1.0)
 
             if session.isPaused {
-                Label("Paused", systemImage: "pause.fill")
+                Label(Loc.t("common.pause", fallback: "Paused"), systemImage: "pause.fill")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
@@ -513,49 +530,53 @@ struct OverlayView: View {
     private func stepCommandBanner(phaseSnapshot: PhaseSnapshot) -> some View {
         let phase = phaseSnapshot.phase
         let stepCount = phases.count
+        let phaseHeadline = ContentText.phaseHeadline(exerciseID: exercise.id, phase: phase)
+        let phaseCue = ContentText.phaseCue(exerciseID: exercise.id, phase: phase)
 
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
                 if stepCount > 1 {
-                    Text("STEP \(phaseSnapshot.index + 1) OF \(stepCount)")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(.white.opacity(0.72))
+                    Text(Loc.f("overlay.phase", phaseSnapshot.index + 1, stepCount, fallback: "Phase \(phaseSnapshot.index + 1) of \(stepCount)").uppercased())
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .tracking(1.6)
+                        .foregroundStyle(.white.opacity(0.78))
                 }
 
-                if let sideLabel = phase.side.badgeLabel {
+                if let sideLabel = ContentText.exerciseSide(phase.side) {
                     Text(sideLabel)
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .tracking(1.6)
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .tracking(1.2)
                         .foregroundStyle(phase.side == .transition ? .yellow : .orange)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 2.5)
                         .background(
                             Capsule()
-                                .fill((phase.side == .transition ? Color.yellow : Color.orange).opacity(0.16))
+                                .fill((phase.side == .transition ? Color.yellow : Color.orange).opacity(0.18))
                         )
                 }
 
                 if !session.calmTimerMode {
                     Text("·")
-                        .foregroundStyle(.white.opacity(0.38))
-                    Text(canDismiss ? "READY" : "\(phaseSnapshot.phaseRemaining)s · \(secondsRemaining)s left")
-                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.45))
+                    Text(canDismiss
+                         ? Loc.t("overlay.finishing", fallback: "Finishing · well done")
+                         : "\(phaseSnapshot.phaseRemaining)s · \(secondsRemaining)s")
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
                         .monospacedDigit()
-                        .foregroundStyle(canDismiss ? .green.opacity(0.92) : .white.opacity(0.64))
+                        .foregroundStyle(canDismiss ? .green.opacity(0.95) : .white.opacity(0.74))
                 }
             }
 
-            Text(canDismiss ? "COMPLETE — ONE EASY BREATH" : phase.headline)
-                .font(.system(size: 25, weight: .semibold, design: .rounded))
+            Text(canDismiss ? Loc.t("overlay.finishing", fallback: "COMPLETE — ONE EASY BREATH") : phaseHeadline)
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-                .contentTransition(.numericText())
-                .animation(.easeInOut(duration: 0.25), value: phase.id)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(SukunMotion.standard(reduceMotion: reduceMotion), value: phase.id)
 
-            Text(phase.cue)
+            Text(phaseCue)
                 .font(.system(size: 16.5, weight: .regular, design: .rounded))
-                .foregroundStyle(.white.opacity(0.84))
+                .foregroundStyle(.white.opacity(0.88))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 540)
 
@@ -569,13 +590,13 @@ struct OverlayView: View {
                         }()
                         GeometryReader { barGeo in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.14))
+                                Capsule().fill(Color.white.opacity(0.16))
                                 Capsule()
                                     .fill(item.side == .transition ? Color.yellow.opacity(0.85) : Color.orange.opacity(0.9))
                                     .frame(width: barGeo.size.width * fillRatio)
                             }
                         }
-                        .frame(width: min(56, max(20, 260 / CGFloat(stepCount))), height: 3.5)
+                        .frame(width: min(56, max(20, 260 / CGFloat(stepCount))), height: 4)
                     }
                 }
                 .padding(.top, 4)
@@ -594,61 +615,83 @@ struct OverlayView: View {
         let isExhaling = breathSample.stage == .exhale
         let activePrompt = isExhaling ? dhikr.exhalePrompt : dhikr.inhalePrompt
 
+        let showTranslit = DhikrPresentation.showsTransliteration(
+            preference: session.dhikrLanguage,
+            appLanguageCode: session.appLanguageCode
+        )
+        let showMeaning = DhikrPresentation.showsMeaning(
+            preference: session.dhikrLanguage,
+            appLanguageCode: session.appLanguageCode
+        )
+        let showBreathGuidance = DhikrPresentation.showsBreathGuidance(
+            preference: session.dhikrLanguage,
+            appLanguageCode: session.appLanguageCode
+        )
+        let translation = showMeaning
+            ? DhikrPresentation.meaning(
+                for: dhikr,
+                preference: session.dhikrLanguage,
+                appLanguageCode: session.appLanguageCode
+            )
+            : nil
+
         return VStack(alignment: .center, spacing: 8) {
             Text(dhikr.arabic)
-                .font(.system(size: 23, weight: .medium))
+                .font(.system(size: 24, weight: .medium))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .environment(\.layoutDirection, .rightToLeft)
 
-            Text(dhikr.transliteration)
-                .font(.system(size: 14, weight: .medium, design: .rounded))
-                .italic()
-                .foregroundStyle(.white.opacity(0.86))
-                .multilineTextAlignment(.center)
+            if showTranslit {
+                Text(dhikr.transliteration)
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .italic()
+                    .foregroundStyle(.white.opacity(0.88))
+                    .multilineTextAlignment(.center)
+            }
 
-            if let translation = dhikr.translation(for: session.dhikrLanguage) {
+            if let translation, !translation.isEmpty {
                 Text(translation)
                     .font(.system(size: 13, weight: .regular, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(.white.opacity(0.78))
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
             }
 
-            if let activePrompt, !activePrompt.isEmpty {
+            if showBreathGuidance, let activePrompt, !activePrompt.isEmpty {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(isExhaling ? Color.mint : Color.teal)
                         .frame(width: 6, height: 6)
                     Text(isExhaling ? "Exhale: \(activePrompt)" : "Inhale: \(activePrompt)")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(.teal.opacity(0.95))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.teal.opacity(0.14)))
-                .animation(.easeInOut(duration: 0.35), value: isExhaling)
+                .background(Capsule().fill(Color.teal.opacity(0.16)))
+                .animation(SukunMotion.standard(reduceMotion: reduceMotion), value: isExhaling)
             }
 
             HStack(spacing: 8) {
                 Text(dhikr.source)
-                    .font(.system(size: 10.5, design: .rounded))
-                    .foregroundStyle(.white.opacity(isHoveringDhikr ? 0.62 : 0.36))
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(.white.opacity(isHoveringDhikr ? 0.72 : 0.48))
 
                 if isHoveringDhikr {
                     Text("·")
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.white.opacity(0.42))
                     Button {
                         onNextDhikr?()
                     } label: {
                         Label("Next (Z)", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.82))
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.88))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: isHoveringDhikr)
+            .animation(SukunMotion.standard(reduceMotion: reduceMotion), value: isHoveringDhikr)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
@@ -661,14 +704,17 @@ struct OverlayView: View {
     }
 
     private var quietCoachingSlot: some View {
-        VStack(spacing: 4) {
-            Label(recommendation.focusCue, systemImage: "leaf")
+        let localizedSafety = ContentText.exerciseSafety(exercise)
+        let focusText = recommendation.generatedByAI ? recommendation.focusCue : localizedSafety
+
+        return VStack(spacing: 4) {
+            Label(focusText, systemImage: "leaf")
                 .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                .foregroundStyle(.orange.opacity(0.88))
-            if !recommendation.coachingNote.isEmpty && recommendation.coachingNote != recommendation.focusCue {
+                .foregroundStyle(.orange.opacity(0.92))
+            if !recommendation.coachingNote.isEmpty && recommendation.coachingNote != focusText {
                 Text(recommendation.coachingNote)
                     .font(.system(size: 13, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.66))
+                    .foregroundStyle(.white.opacity(0.74))
                     .lineLimit(2)
             }
         }
@@ -682,9 +728,9 @@ struct OverlayView: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 Button(action: onSkip) {
-                    Label("Skip", systemImage: "forward.fill")
+                    Label(Loc.t("common.skip", fallback: "Skip"), systemImage: "forward.fill")
                         .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.86))
+                        .foregroundStyle(.white.opacity(0.88))
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .glassEffect(.regular.interactive(), in: .capsule)
@@ -692,11 +738,11 @@ struct OverlayView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.escape, modifiers: [])
 
-                Button("Snooze 5m") {
+                Button(Loc.t("hud.snooze5", fallback: "5 min")) {
                     onSnooze(5)
                 }
                 .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.86))
+                .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 15)
                 .padding(.vertical, 10)
                 .glassEffect(.regular.interactive(), in: .capsule)
@@ -705,12 +751,17 @@ struct OverlayView: View {
                 Button {
                     session.isPaused.toggle()
                 } label: {
-                    Label(session.isPaused ? "Resume" : "Pause", systemImage: session.isPaused ? "play.fill" : "pause.fill")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.86))
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 10)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                    Label(
+                        session.isPaused
+                            ? Loc.t("common.resume", fallback: "Resume")
+                            : Loc.t("common.pause", fallback: "Pause"),
+                        systemImage: session.isPaused ? "play.fill" : "pause.fill"
+                    )
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
 
@@ -718,9 +769,11 @@ struct OverlayView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")
                         if session.calmTimerMode && !canDismiss {
-                            Text("Complete")
+                            Text(Loc.t("tray.breakCompleteTitle", fallback: "Complete"))
                         } else {
-                            Text(canDismiss ? "Done — Back to work" : "Complete (\(secondsRemaining)s)")
+                            Text(canDismiss
+                                 ? Loc.t("tray.breakCompleteTitle", fallback: "Done — Back to work")
+                                 : "\(Loc.t("tray.breakCompleteTitle", fallback: "Complete")) (\(secondsRemaining)s)")
                         }
                     }
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -732,9 +785,9 @@ struct OverlayView: View {
                 .buttonStyle(.plain)
 
                 Button(action: onNext) {
-                    Label("Another", systemImage: "arrow.right.circle")
+                    Label(Loc.t("hud.swap", fallback: "Another"), systemImage: "arrow.right.circle")
                         .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.86))
+                        .foregroundStyle(.white.opacity(0.88))
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .glassEffect(.regular.interactive(), in: .capsule)
@@ -750,7 +803,7 @@ struct OverlayView: View {
 
     private var shortcutLegend: some View {
         Text("Space Pause  ·  ↩ Done  ·  N Another  ·  S Snooze  ·  B Breath  ·  D Dhikr  ·  M Mute  ·  Esc Close")
-            .font(.system(size: 11, weight: .regular, design: .rounded))
+            .font(.system(size: 12, weight: .regular, design: .rounded))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
@@ -774,8 +827,12 @@ struct OverlayView: View {
                 }
             }
             if !Task.isCancelled && elapsedSeconds >= totalDuration {
-                withAnimation(.easeInOut(duration: 0.3)) {
+                if reduceMotion {
                     canDismiss = true
+                } else {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        canDismiss = true
+                    }
                 }
                 onCompletionReadyCue?()
             }
@@ -795,58 +852,60 @@ struct BackdropView: View {
     var breathCadence: BreathCadence = .resonance446
     var onDismiss: (() -> Void)? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering: Bool = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion)) { context in
             let sample = breathCadence.sample(at: context.date.timeIntervalSinceReferenceDate)
+            let openness = reduceMotion ? 0.55 : sample.openness
 
             ZStack {
                 Color(red: 0.04, green: 0.05, blue: 0.07).opacity(0.88)
 
                 RadialGradient(
                     colors: [
-                        Color(hue: 0.08, saturation: 0.48, brightness: 0.28).opacity(0.16 + 0.18 * sample.openness),
+                        Color(hue: 0.08, saturation: 0.48, brightness: 0.28).opacity(0.16 + 0.18 * openness),
                         Color.clear
                     ],
                     center: .center,
                     startRadius: 60,
                     endRadius: 560
                 )
-                .scaleEffect(0.94 + 0.20 * sample.openness)
+                .scaleEffect(reduceMotion ? 1.0 : 0.94 + 0.20 * openness)
 
                 VStack(spacing: 16) {
                     Circle()
-                        .fill(Color.orange.opacity(0.14 + 0.14 * sample.openness))
+                        .fill(Color.orange.opacity(0.14 + 0.14 * openness))
                         .frame(width: 88, height: 88)
-                        .scaleEffect(0.88 + 0.16 * sample.openness)
+                        .scaleEffect(reduceMotion ? 1.0 : 0.88 + 0.16 * openness)
                         .overlay {
                             Image(systemName: "figure.mind.and.body")
                                 .font(.system(size: 32, weight: .light))
-                                .foregroundStyle(.white.opacity(0.78))
+                                .foregroundStyle(.white.opacity(0.82))
                         }
 
-                    Text(sample.stage.label.uppercased())
+                    Text(ContentText.breathStage(sample.stage).uppercased())
                         .font(.system(size: 12.5, weight: .medium, design: .rounded))
                         .tracking(3.2)
-                        .foregroundStyle(.white.opacity(0.58))
+                        .foregroundStyle(.white.opacity(0.68))
 
                     if let onDismiss {
                         Button(action: onDismiss) {
                             HStack(spacing: 6) {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text("Close (Esc)")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("\(Loc.t("common.close", fallback: "Close")) (Esc)")
                             }
                             .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.white.opacity(0.88))
                             .padding(.horizontal, 18)
                             .padding(.vertical, 9)
                             .glassEffect(.regular.interactive(), in: .capsule)
                         }
                         .buttonStyle(.plain)
-                        .opacity(isHovering ? 1.0 : 0.25)
-                        .animation(.easeInOut(duration: 0.35), value: isHovering)
+                        .opacity(isHovering || reduceMotion ? 1.0 : 0.32)
+                        .animation(SukunMotion.standard(reduceMotion: reduceMotion), value: isHovering)
                         .padding(.top, 8)
                     }
                 }

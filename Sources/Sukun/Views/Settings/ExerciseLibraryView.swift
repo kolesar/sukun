@@ -7,6 +7,8 @@ struct ExerciseLibraryView: View {
     @State private var selectedRegion: BodyRegion? = nil
     @State private var selectedExerciseID: String = ExerciseLibrary.exercises[0].id
 
+    private var loc: LocalizationController { coordinator.localization }
+
     private var allExercises: [Exercise] {
         ExerciseLibrary.exercises + [ExerciseLibrary.eyeReset]
     }
@@ -27,7 +29,6 @@ struct ExerciseLibraryView: View {
             regionFilterBar
 
             HStack(alignment: .top, spacing: 14) {
-                // Exercise catalog list
                 ScrollView(.vertical) {
                     VStack(spacing: 6) {
                         ForEach(filteredExercises) { exercise in
@@ -36,11 +37,10 @@ struct ExerciseLibraryView: View {
                     }
                     .padding(.vertical, 2)
                 }
-                .frame(width: 245)
+                .frame(width: 260)
 
                 Divider()
 
-                // Detail + Live Animated Preview + Science Citation
                 ScrollView(.vertical) {
                     exerciseDetailCard(selectedExercise)
                         .padding(.bottom, 12)
@@ -55,14 +55,17 @@ struct ExerciseLibraryView: View {
     private var regionFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                filterChip(title: "All (\(allExercises.count))", isSelected: selectedRegion == nil) {
+                filterChip(
+                    title: "\(loc.t("exercises.allRegions", fallback: "All regions")) (\(allExercises.count))",
+                    isSelected: selectedRegion == nil
+                ) {
                     selectedRegion = nil
                 }
                 ForEach(BodyRegion.allCases, id: \.self) { region in
                     let count = allExercises.filter { $0.bodyRegion == region }.count
                     if count > 0 {
                         filterChip(
-                            title: region.displayName,
+                            title: ContentText.bodyRegion(region),
                             symbol: region.sfSymbol,
                             isSelected: selectedRegion == region
                         ) {
@@ -88,10 +91,10 @@ struct ExerciseLibraryView: View {
             HStack(spacing: 5) {
                 if let symbol {
                     Image(systemName: symbol)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 12))
                 }
                 Text(title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular, design: .rounded))
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular, design: .rounded))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -114,20 +117,20 @@ struct ExerciseLibraryView: View {
                     .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(exercise.name)
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    Text(ContentText.exerciseName(exercise))
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
                     HStack(spacing: 5) {
-                        Text(exercise.bodyRegion.displayName)
+                        Text(ContentText.bodyRegion(exercise.bodyRegion))
                         Text("·")
                         Text("\(exercise.durationSeconds)s")
                         if exercise.requiresStanding {
-                            Text("· Stand")
+                            Text("· \(loc.t("common.standing", fallback: "standing"))")
                         }
                     }
-                    .font(.system(size: 10.5, design: .rounded))
+                    .font(SukunType.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
@@ -137,11 +140,11 @@ struct ExerciseLibraryView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: SukunRadius.control)
                     .fill(isSelected ? Color.orange.opacity(0.14) : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: SukunRadius.control)
                     .stroke(isSelected ? Color.orange.opacity(0.35) : Color.clear, lineWidth: 1)
             )
         }
@@ -168,26 +171,28 @@ struct ExerciseLibraryView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Label(exercise.bodyRegion.displayName, systemImage: exercise.bodyRegion.sfSymbol)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        Label(ContentText.bodyRegion(exercise.bodyRegion), systemImage: exercise.bodyRegion.sfSymbol)
+                            .font(SukunType.captionMedium)
                             .foregroundStyle(.orange)
                         Text("·")
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Text("\(exercise.durationSeconds)s")
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(.secondary)
                         Text("·")
-                            .foregroundStyle(.tertiary)
-                        Text(exercise.requiresStanding ? "Standing" : "Seated or Standing")
-                            .font(.system(size: 11, design: .rounded))
+                            .foregroundStyle(.secondary)
+                        Text(exercise.requiresStanding
+                             ? loc.t("common.standing", fallback: "standing")
+                             : loc.t("common.seated", fallback: "seated"))
+                            .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                     }
 
-                    Text(exercise.name)
-                        .font(.system(size: 19, weight: .semibold, design: .rounded))
+                    Text(ContentText.exerciseName(exercise))
+                        .font(SukunType.pageTitle)
 
-                    Text(exercise.instructions)
-                        .font(.system(size: 12.5, design: .rounded))
+                    Text(ContentText.exerciseInstructions(exercise))
+                        .font(SukunType.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -197,14 +202,14 @@ struct ExerciseLibraryView: View {
                         Button {
                             coordinator.triggerExerciseNow(exercise)
                         } label: {
-                            Label("Practice Now", systemImage: "play.fill")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            Label(loc.t("common.doItNow", fallback: "Do it now"), systemImage: "play.fill")
+                                .font(SukunType.captionMedium)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
 
                         Label(exercise.evidenceTag, systemImage: "checkmark.seal")
-                            .font(.system(size: 10.5, design: .rounded))
+                            .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -215,66 +220,61 @@ struct ExerciseLibraryView: View {
             HStack(spacing: 8) {
                 Image(systemName: "shield.checkered")
                     .foregroundStyle(.orange)
-                Text(exercise.safetyCue)
-                    .font(.system(size: 12, design: .rounded))
+                Text(ContentText.exerciseSafety(exercise))
+                    .font(SukunType.callout)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(.orange.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: SukunRadius.control).fill(.orange.opacity(0.08)))
 
             // Timed Steps
-            GroupBox("Guided Steps") {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(exercise.phases.enumerated()), id: \.element.id) { index, phase in
-                        HStack(alignment: .top, spacing: 10) {
-                            Text("\(index + 1)")
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.orange)
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(.orange.opacity(0.14)))
+            SukunCard {
+                SukunEyebrow(text: "GUIDED STEPS")
+                ForEach(Array(exercise.phases.enumerated()), id: \.element.id) { index, phase in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text("\(index + 1)")
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.orange)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(.orange.opacity(0.14)))
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(phase.headline)
-                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                    if let badge = phase.side.badgeLabel {
-                                        Text(badge)
-                                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(.orange)
-                                    }
-                                    Spacer()
-                                    Text("\(phase.durationSeconds)s")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(ContentText.phaseHeadline(exerciseID: exercise.id, phase: phase))
+                                    .font(SukunType.cardTitle)
+                                if let badge = ContentText.exerciseSide(phase.side) {
+                                    Text(badge)
+                                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(.orange)
                                 }
-                                Text(phase.cue)
-                                    .font(.system(size: 11.5, design: .rounded))
+                                Spacer()
+                                Text("\(phase.durationSeconds)s")
+                                    .font(.system(size: 12, design: .monospaced))
                                     .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
                             }
+                            Text(ContentText.phaseCue(exerciseID: exercise.id, phase: phase))
+                                .font(SukunType.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
-                .padding(.vertical, 4)
             }
 
-            // Evidence-Based Ergonomic Science (lives here instead of cluttering the active break overlay)
-            GroupBox("Why This Works · \(fact.category)") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(fact.text)
-                        .font(.system(size: 12.5, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
+            // Evidence-Based Ergonomic Science
+            SukunCard {
+                SukunEyebrow(text: "WHY THIS WORKS · \(fact.category.uppercased())")
+                Text(ContentText.healthFactText(fact))
+                    .font(SukunType.body)
+                    .foregroundStyle(.primary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Source: \(fact.source)")
-                        .font(.system(size: 11, design: .rounded))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4)
+                Text(fact.source)
+                    .font(SukunType.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

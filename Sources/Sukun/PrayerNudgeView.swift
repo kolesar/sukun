@@ -40,24 +40,26 @@ struct PrayerNudgeView: View {
                     .frame(width: 42, height: 42)
                     .glassEffect(.regular.tint(accentColor.opacity(0.22)), in: .circle)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("PRAYER FIRST · \(event.alertKind.titlePrefix.uppercased())")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        Text("\(Loc.t("prayerHud.eyebrow", fallback: "PRAYER FIRST")) · \(ContentText.prayerName(event.prayer).uppercased())")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(accentColor)
+                            .lineLimit(1)
 
                         Text("·")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
 
                         Text(formattedPrayerTime)
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.secondary)
 
                         if event.isQuietMeetingDelivery {
-                            Label("Quiet", systemImage: "bell.slash.fill")
-                                .font(.system(size: 9, weight: .semibold))
+                            Image(systemName: "bell.slash.fill")
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
+                                .accessibilityLabel("Quiet")
                         }
                     }
 
@@ -67,7 +69,7 @@ struct PrayerNudgeView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(event.detail)
-                        .font(.system(size: 12, design: .rounded))
+                        .font(.system(size: 12.5, design: .rounded))
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -77,46 +79,46 @@ struct PrayerNudgeView: View {
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 24, height: 24)
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.glass)
-                .accessibilityLabel("Dismiss")
-                .help("Dismiss")
+                .accessibilityLabel(Loc.t("common.dismiss", fallback: "Dismiss"))
+                .help(Loc.t("common.dismiss", fallback: "Dismiss"))
             }
 
             HStack(spacing: 6) {
                 Image(systemName: "clock")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                Text("Window \(formattedPrayerTime) – \(formattedWindowEnd)")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Text("\(formattedPrayerTime) – \(formattedWindowEnd)")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 if event.alertKind == .windowClosingUrgent {
-                    Text("Closing soon")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    Text(Loc.t("prayerPage.urgent", fallback: "Closing soon"))
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(.orange)
                 }
             }
 
             HStack(spacing: 8) {
                 Button(action: onMarkPrayed) {
-                    Label("Mark Prayed", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    Label(Loc.t("popover.markPrayed", fallback: "Mark Prayed"), systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(accentColor)
 
-                Button("Pause 15m") {
+                Button(Loc.t("prayerHud.pause15", fallback: "Pause 15m")) {
                     onPauseStretches15m()
                 }
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .buttonStyle(.glass)
                 .help("Pause stretch reminders for 15 minutes while you pray")
 
-                Button("5m") {
+                Button(Loc.t("hud.snooze5", fallback: "5 min")) {
                     onSnooze5m()
                 }
                 .font(.system(size: 12, weight: .medium, design: .rounded))
@@ -125,7 +127,7 @@ struct PrayerNudgeView: View {
             }
         }
         .padding(16)
-        .frame(width: 376)
+        .frame(width: 392)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
 }

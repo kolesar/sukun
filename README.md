@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-26.0%2B-0A84FF?logo=apple&logoColor=white" alt="Platform" /></a>
   <a href="https://swift.org/"><img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white" alt="Swift" /></a>
-  <a href="#build--run"><img src="https://img.shields.io/badge/Swift%20Testing-34%20passing-34C759" alt="Tests" /></a>
+  <a href="#build--run"><img src="https://img.shields.io/badge/Swift%20Testing-60%20passing-34C759" alt="Tests" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License" /></a>
 </p>
 
@@ -92,12 +92,19 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="docs/screenshots/calendars.png" alt="Local Context Sensors, Apple Calendar & Microsoft 365" width="460" />
+    <td align="center" width="50%">
+      <img src="docs/screenshots/calendars.png" alt="Local Context Sensors, Apple Calendar & Microsoft 365" width="420" />
       <br />
       <strong>Local Context Sensors &amp; Calendar Presence</strong>
       <br />
       <sub>Hardware mic/cam detection, Focus status, zero-config Apple Calendar (iCloud, Google &amp; Exchange), and optional Microsoft 365 &amp; live Teams presence</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/about-updates.png" alt="About & Zero-Dependency GitHub Releases Updater" width="420" />
+      <br />
+      <strong>About &amp; Calm Self-Updating Releases</strong>
+      <br />
+      <sub>Rate-limit-safe GitHub Releases detection, SHA-256 &amp; optional Ed25519 verification, context-aware update notifications, and 1-click atomic installation</sub>
     </td>
   </tr>
 </table>
@@ -117,6 +124,11 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
 - **Contextual Bandit Adaptation (`AdaptationProfile`)**: Learns your preferred break rhythm across time of day, active work mode, and exercise affinity privately on-device.
 - **Zero-Config Calendars & Presence**: Native **Apple Calendar (`EventKit`)** automatically reads iCloud, Google, and Exchange calendars synced in macOS Internet Accounts with zero OAuth setup—plus optional **Microsoft 365 & Live Teams Presence** (OAuth2 PKCE + CSRF state validation, MDM/Company Portal SSO awareness).
 - **Lightweight 3-Step Onboarding (`OnboardingView`)**: Welcomes new users with calm defaults across work rhythm, optional Prayer First setup, Apple Calendar access, and Launch at Login (`SMAppService`).
+- **10-Language Localization & Atomic Design System (`SukunLocalizer` & `LocalizationController`)**: Full runtime interface localization (English, Bosnian, German, Turkish, French, Arabic with RTL layout, Urdu with RTL layout, Albanian, Slovenian, Macedonian), global keyboard shortcut (`⌃⌥B`), and WCAG 2.2 AA contrast-adaptive components.
+- **Calm Zero-Dependency GitHub Releases Updater (`AppUpdateService` & `UpdateCoordinator`)**:
+  - Checks GitHub Releases via a CDN-backed `latest.json` manifest (with a `302` `/releases/latest` redirect fallback) so routine checks never hit GitHub's 60 req/hr unauthenticated API limit.
+  - Notifies users gently only outside active calls, Focus mode, full-screen presentations, and break overlays—paired with a persistent menu-bar popover banner and sidebar badge.
+  - Verifies downloads with streaming **SHA-256**, optional **Ed25519 (`CryptoKit`)** cryptographic signatures, `ditto` extraction, bundle ID / anti-downgrade checks, and `SecStaticCodeCheckValidity`, then swaps the bundle atomically via `FileManager.replaceItemAt(..., options: .usingNewMetadataOnly)` with a detached relauncher.
 - **Siri & Shortcuts (`SukunAppIntents`)**: Start stretches, pause breaks, or check posture telemetry via macOS Shortcuts and Siri.
 
 ### Prayer First (Optional Salah & Dhikr Companion)
@@ -174,11 +186,14 @@ Designed to prioritize obligatory prayers ahead of desk breaks while respecting 
 # Compile package targets
 swift build
 
-# Run unit tests (Swift Testing — 34 tests)
+# Run unit tests (Swift Testing — 60 tests)
 swift test
 
 # Build signed app bundle at build/Sukun.app (with AppIcon.icns)
 ./scripts/build-app.sh
+
+# Package a GitHub Release archive (.zip via ditto, .sha256, and latest.json)
+./scripts/release-package.sh 1.1.0 2
 
 # Launch the menu bar app
 open build/Sukun.app
@@ -186,6 +201,25 @@ open build/Sukun.app
 # Or open in Xcode (⌘R to run)
 open Package.swift
 ```
+
+---
+
+## Publishing Releases & Software Updates
+
+Sukun ships with an automated GitHub Actions release pipeline ([`.github/workflows/release.yml`](.github/workflows/release.yml)) and zero-dependency packaging scripts:
+
+1. **(Optional, Recommended) Enable Ed25519 Cryptographic Signing:**
+   ```bash
+   swift scripts/generate-update-keys.swift
+   ```
+   - Add the printed **public key** to [`Info.plist`](Info.plist) under `<key>SukunUpdatePublicEDKey</key>`.
+   - Save the printed **private key** in GitHub under **Settings → Secrets and variables → Actions → `SUKUN_ED25519_PRIVATE_KEY`** (never commit private keys to Git).
+2. **Publish a New Release:**
+   ```bash
+   git tag v1.2.0
+   git push origin v1.2.0
+   ```
+   GitHub Actions runs `swift test`, packages `Sukun.app` with `ditto`, computes SHA-256 (and optional Ed25519 signature), publishes the GitHub Release assets, and uploads `latest.json` last so installed clients never encounter a 404.
 
 ---
 
@@ -202,10 +236,13 @@ Sources/SukunCore/
 ├── Integrations/   # OAuth2PKCEClient, KeychainStore, EventKitCalendarService,
 │                   # MicrosoftGraphAuth, MicrosoftGraphService, SSOConfiguration
 ├── Intelligence/   # BreakCoachService (FoundationModels streaming + tools), AdaptationProfile
-├── Models/         # ErgonomicModels (incl. DailyHistoryStore), ExerciseLibrary, ContextModels
-└── Prayer/         # PrayerModels, PrayerScheduleProvider, VaktijaBAProvider, VaktijaEUProvider,
-                    # AlAdhanProvider, PrayerTimesService, AstronomicalPrayerCalculator,
-                    # PrayerScheduleEngine, DhikrLibrary
+├── Localization/   # SukunLocalizer & 10 bundled JSON catalogs (incl. RTL support)
+├── Models/         # ErgonomicModels (incl. DailyHistoryStore), ExerciseLibrary, ContextModels,
+│                   # AccessibilityContrast
+├── Prayer/         # PrayerModels, PrayerScheduleProvider, VaktijaBAProvider, VaktijaEUProvider,
+│                   # AlAdhanProvider, PrayerTimesService, AstronomicalPrayerCalculator,
+│                   # PrayerScheduleEngine, BiHLocationCatalog, CitySearch, DhikrLibrary, DhikrPresentation
+└── Updates/        # AppVersion, AppUpdateModels, AppUpdateService (SHA-256/Ed25519 + ditto atomic install)
 
 Sources/Sukun/
 ├── App.swift                        # @main SukunApp & slim AppDelegate lifecycle adapter
@@ -213,32 +250,42 @@ Sources/Sukun/
 │   ├── PersistenceStore.swift       # ErgonomicPersistence protocol + UserDefaultsPersistenceStore
 │   ├── PrayerCoordinator.swift      # Prayer First schedules, location catalogs, Dhikr & alerts
 │   ├── IntegrationCoordinator.swift # Apple Calendar, M365/Teams, Focus & schedule insights
+│   ├── UpdateCoordinator.swift      # Background GitHub Releases checks, calm alerts & 1-click installs
 │   └── AppCoordinator.swift         # Composed domain orchestrator & coach session bridge
 ├── UI/
+│   ├── DesignSystem/                # SukunDesignTokens, SukunAtoms, SukunMolecules
+│   ├── GlobalHotKeyService.swift    # System-wide ⌃⌥B break toggle
+│   ├── LocalizationController.swift # Runtime language & appearance switching
 │   └── WindowManager.swift          # Status item, popover, Dashboard & Onboarding windows, HUDs & overlays
 ├── Views/
 │   ├── OnboardingView.swift         # 3-step first-run setup guide with calm defaults
 │   └── Settings/
 │       ├── SukunDashboardView.swift # Dedicated NavigationSplitView Settings & Insights window
+│       ├── OverviewTabView.swift    # Live dashboard overview & quick status cards
 │       ├── InsightsView.swift       # 7/30-day rolling rhythm, sitting bouts, prayer rhythm & AI chat
-│       ├── GeneralSettingsTabView.swift # Break rhythm, work hours & Launch at Login
+│       ├── GeneralSettingsTabView.swift # Language, theme, break rhythm, work hours & Launch at Login
 │       ├── PrayerFirstTabView.swift # Takvim/AlAdhan providers, custom rules & Dhikr settings
 │       ├── SmartAudioTabView.swift  # Gentle delivery, HUD previews, audio, breathing & bandit view
 │       ├── CalendarsTabView.swift   # Local sensors, zero-config Apple Calendar & M365 SSO
 │       ├── ExerciseLibraryView.swift # Categorized exercise browser, live animations & science notes
+│       ├── AboutTabView.swift       # Live version, Software Updates card, privacy & keyboard shortcuts
 │       └── SettingsComponents.swift # KeyPath binding helper, cached formatters & badges
-├── SettingsView.swift               # Slim 360×460 menu-bar popover
+├── SettingsView.swift               # Slim menu-bar popover with calm update banner
 ├── FloatingNudgeView.swift          # Tier-1 Liquid Glass stretch & 20-20-20 floating HUD
 ├── PrayerNudgeView.swift            # Floating Prayer First HUD (stacked above stretch HUD)
 ├── OverlayView.swift                # Tier-2 calm full-screen stretch overlay & Dhikr card
 ├── ExerciseAnimationView.swift      # Breath-synced posture silhouette animations
-├── NotificationManager.swift        # Actionable UNUserNotificationCenter alerts
+├── NotificationManager.swift        # Actionable UNUserNotificationCenter alerts (breaks, prayer & updates)
 └── SukunAppIntents.swift            # Siri & Shortcuts AppIntents
 
 Tests/SukunTests/
+├── AppUpdateServiceTests.swift
+├── CitySearchTests.swift
 ├── ContextEngineTests.swift
 ├── ExerciseAndIntegrationTests.swift
-└── PrayerAndDhikrTests.swift
+├── LocalizationAndDesignTests.swift
+├── PrayerAndDhikrTests.swift
+└── VaktijaAndCacheIntegrityTests.swift
 ```
 
 ---

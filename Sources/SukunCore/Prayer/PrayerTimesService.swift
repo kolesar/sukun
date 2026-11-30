@@ -55,12 +55,13 @@ public actor PrayerTimesService {
         preferences: PrayerPreferences,
         calendar: Calendar = .current
     ) async -> (today: RawDailyPrayerTimes, tomorrow: RawDailyPrayerTimes) {
+        let safePrefs = preferences.repairedVaktijaSelection()
         var targetCalendar = calendar
-        targetCalendar.timeZone = preferences.effectiveTimeZone
+        targetCalendar.timeZone = safePrefs.effectiveTimeZone
         let tomorrowDate = targetCalendar.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(86400)
         // Fetch today sequentially before tomorrow so batch providers populate the month/year cache once.
-        let today = await fetchDailyTimes(for: now, preferences: preferences, calendar: targetCalendar)
-        let tomorrow = await fetchDailyTimes(for: tomorrowDate, preferences: preferences, calendar: targetCalendar)
+        let today = await fetchDailyTimes(for: now, preferences: safePrefs, calendar: targetCalendar)
+        let tomorrow = await fetchDailyTimes(for: tomorrowDate, preferences: safePrefs, calendar: targetCalendar)
         return (today, tomorrow)
     }
 
@@ -69,34 +70,41 @@ public actor PrayerTimesService {
         preferences: PrayerPreferences,
         calendar: Calendar = .current
     ) async -> RawDailyPrayerTimes {
-        let targetTimeZone = preferences.effectiveTimeZone
+        let safePrefs = preferences.repairedVaktijaSelection()
+        let targetTimeZone = safePrefs.effectiveTimeZone
         var targetCalendar = calendar
         targetCalendar.timeZone = targetTimeZone
 
         let dateKey = DailyErgonomicStats.makeDateKey(for: date, calendar: targetCalendar)
-        let cacheKey = preferences.cacheKey(forDateKey: dateKey)
+        let cacheKey = safePrefs.cacheKey(forDateKey: dateKey)
 
         if let inMemory = memoryDailyCache[cacheKey] {
-            return inMemory
-        }
-        if let onDisk = diskCache.load(RawDailyPrayerTimes.self, filename: "\(cacheKey).json") {
-            memoryDailyCache[cacheKey] = onDisk
-            return onDisk
+            if safePrefs.acceptsCached(inMemory, dateKey: dateKey) {
+                return inMemory
+            }
+            memoryDailyCache.removeValue(forKey: cacheKey)
         }
 
-        if let provider = providers[preferences.source] {
+        if let onDisk = diskCache.load(RawDailyPrayerTimes.self, filename: "\(cacheKey).json") {
+            if safePrefs.acceptsCached(onDisk, dateKey: dateKey) {
+                memoryDailyCache[cacheKey] = onDisk
+                return onDisk
+            }
+        }
+
+        if let provider = providers[safePrefs.source] {
             let entries = await provider.fetchScheduleEntries(
                 for: date,
-                preferences: preferences,
+                preferences: safePrefs,
                 calendar: targetCalendar,
                 session: session
             )
             if !entries.isEmpty {
-                for entry in entries {
-                    let entryCacheKey = preferences.cacheKey(forDateKey: entry.dateKey)
+                for entry in entries where safePrefs.acceptsCached(entry, dateKey: entry.dateKey) {
+                    let entryCacheKey = safePrefs.cacheKey(forDateKey: entry.dateKey)
                     storeDailyCache(entry, cacheKey: entryCacheKey)
                 }
-                if let match = entries.first(where: { $0.dateKey == dateKey }) {
+                if let match = entries.first(where: { $0.dateKey == dateKey && safePrefs.acceptsCached($0, dateKey: dateKey) }) {
                     return match
                 }
             }
@@ -105,12 +113,12 @@ public actor PrayerTimesService {
         // Offline astronomical fallback guarantees prayer schedules always work without internet.
         return AstronomicalPrayerCalculator.calculate(
             for: date,
-            latitude: preferences.latitude,
-            longitude: preferences.longitude,
-            locationLabel: preferences.activeLocationLabel,
-            method: preferences.calculationMethod,
-            asrSchool: preferences.asrSchool,
-            highLatitudeRule: preferences.highLatitudeRule,
+            latitude: safePrefs.latitude,
+            longitude: safePrefs.longitude,
+            locationLabel: safePrefs.activeLocationLabel,
+            method: safePrefs.calculationMethod,
+            asrSchool: safePrefs.asrSchool,
+            highLatitudeRule: safePrefs.highLatitudeRule,
             timeZone: targetTimeZone
         )
     }
@@ -122,7 +130,8 @@ public actor PrayerTimesService {
             return cachedVaktijaLocations
         }
         let cacheFilename = "vaktija_locations.json"
-        if let diskLocations = diskCache.load([VaktijaLocation].self, filename: cacheFilename), !diskLocations.isEmpty {
+        if let diskLocations = diskCache.load([VaktijaLocation].self, filename: cacheFilename),
+           diskLocations.count >= VaktijaBAProvider.fallbackLocations.count {
             cachedVaktijaLocations = diskLocations
             return diskLocations
         }
@@ -185,6 +194,14 @@ public actor PrayerTimesService {
         calendar: Calendar
     ) throws -> [RawDailyPrayerTimes] {
         try VaktijaBAProvider.decodeMonth(from: data, year: year, month: month, fallbackLocation: fallbackLocation, calendar: calendar)
+    }
+
+    public static func searchVaktijaLocations(
+        _ locations: [VaktijaLocation],
+        query: String,
+        limit: Int = 50
+    ) -> [VaktijaLocation] {
+        VaktijaBAProvider.searchLocations(locations, query: query, limit: limit)
     }
 
     public static func decodeVaktijaEULocations(from data: Data) throws -> [VaktijaEULocation] {
