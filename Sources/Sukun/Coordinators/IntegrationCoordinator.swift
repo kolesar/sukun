@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import SukunCore
 
+/// Actionable state when the user has Apple Calendar enabled in Sukun but macOS permission isn't granted yet (SSOT).
+enum AppleCalendarPermissionPrompt: Equatable {
+    case requestAccess
+    case openSystemSettings
+}
+
 /// Dedicated coordinator managing Apple Calendar (EventKit), Microsoft 365 / Teams Presence OAuth,
 /// Focus status permissions, and meeting schedule analysis (SRP).
 @Observable
@@ -10,6 +16,9 @@ final class IntegrationCoordinator {
     var focusAuthorized: Bool = false
     var focusCanRequestAccess: Bool = false
     var focusStatusText: String = "Not requested yet"
+    var appleCalendarAuthorized: Bool = false
+    var appleCalendarCanRequestAccess: Bool = false
+    var appleCalendarNeedsSystemSettings: Bool = false
     var appleCalendarStatusText: String = "Disabled"
     var syncedCalendarSources: [String] = []
     var ssoCapabilities = SSOConfiguration.detectCapabilities()
@@ -17,6 +26,7 @@ final class IntegrationCoordinator {
     var m365StatusMessage: String?
     var nextUpcomingEvent: CalendarEventSummary?
     var scheduleInsight: ScheduleInsight = .empty
+    var todayMeetingDigest: DailyMeetingDigest = .empty
 
     private(set) var cachedCalendarEvents: [CalendarEventSummary] = []
     private(set) var cachedTeamsPresence: TeamsPresenceSnapshot?
@@ -97,6 +107,9 @@ final class IntegrationCoordinator {
         ssoCapabilities = SSOConfiguration.detectCapabilities()
 
         if !eventKitService.isUsageDescriptionConfigured {
+            appleCalendarAuthorized = false
+            appleCalendarCanRequestAccess = false
+            appleCalendarNeedsSystemSettings = false
             appleCalendarStatusText = "Unavailable (run Sukun.app bundle)"
             syncedCalendarSources = []
             return
@@ -106,6 +119,9 @@ final class IntegrationCoordinator {
 
         switch eventKitService.authorizationStatus {
         case .fullAccess:
+            appleCalendarAuthorized = true
+            appleCalendarCanRequestAccess = false
+            appleCalendarNeedsSystemSettings = false
             if preferences.useAppleCalendar {
                 if syncedCalendarSources.isEmpty {
                     appleCalendarStatusText = "Connected (reads Apple, Exchange/Outlook & Google calendars)"
@@ -116,14 +132,42 @@ final class IntegrationCoordinator {
                 appleCalendarStatusText = "Authorized (currently off)"
             }
         case .notDetermined:
+            appleCalendarAuthorized = false
+            appleCalendarCanRequestAccess = true
+            appleCalendarNeedsSystemSettings = false
             appleCalendarStatusText = "Not requested yet"
         case .denied, .restricted:
+            appleCalendarAuthorized = false
+            appleCalendarCanRequestAccess = false
+            appleCalendarNeedsSystemSettings = true
             appleCalendarStatusText = "Permission denied in System Settings → Privacy → Calendars"
         case .writeOnly:
+            appleCalendarAuthorized = false
+            appleCalendarCanRequestAccess = false
+            appleCalendarNeedsSystemSettings = true
             appleCalendarStatusText = "Full calendar read access required"
         @unknown default:
+            appleCalendarAuthorized = false
+            appleCalendarCanRequestAccess = false
+            appleCalendarNeedsSystemSettings = false
             appleCalendarStatusText = "Unavailable"
         }
+    }
+
+    /// Single Source of Truth for whether Apple Calendar needs user action to grant macOS permission.
+    func appleCalendarPermissionPrompt(preferences: ErgonomicPreferences) -> AppleCalendarPermissionPrompt? {
+        guard preferences.useAppleCalendar else { return nil }
+        if appleCalendarCanRequestAccess { return .requestAccess }
+        if appleCalendarNeedsSystemSettings { return .openSystemSettings }
+        return nil
+    }
+
+    func isAppleCalendarAuthorized(preferences: ErgonomicPreferences) -> Bool {
+        preferences.useAppleCalendar && appleCalendarAuthorized
+    }
+
+    func needsCalendarAttention(preferences: ErgonomicPreferences) -> Bool {
+        appleCalendarPermissionPrompt(preferences: preferences) != nil
     }
 
     func requestFocusAuthorization(preferences: ErgonomicPreferences) async {
@@ -144,6 +188,10 @@ final class IntegrationCoordinator {
 
     func openSystemInternetAccounts() {
         SSOConfiguration.openSystemInternetAccounts()
+    }
+
+    func openCalendarPrivacySettings() {
+        SSOConfiguration.openSystemCalendarPrivacy()
     }
 
     // MARK: - Microsoft 365 OAuth Sign-In / Sign-Out
@@ -181,12 +229,18 @@ final class IntegrationCoordinator {
     // MARK: - Live Polling & Schedule Insight
 
     func refreshNow(preferences: ErgonomicPreferences, coachService: BreakCoachService) async {
+        refreshSystemFlags(preferences: preferences)
+
         let now = Date()
-        let windowEnd = now.addingTimeInterval(4 * 3600)
+        let cal = Calendar.current
+        let startOfDay = cal.startOfDay(for: now)
+        let endOfDay = cal.date(byAdding: .day, value: 1, to: startOfDay) ?? now.addingTimeInterval(12 * 3600)
+        let windowStart = min(startOfDay, now.addingTimeInterval(-3600))
+        let windowEnd = max(endOfDay, now.addingTimeInterval(4 * 3600))
         var combinedEvents: [CalendarEventSummary] = []
 
         if preferences.useAppleCalendar && eventKitService.hasReadAccess {
-            let ekEvents = eventKitService.fetchEvents(from: now.addingTimeInterval(-3600), to: windowEnd)
+            let ekEvents = eventKitService.fetchEvents(from: windowStart, to: windowEnd)
             combinedEvents.append(contentsOf: ekEvents)
         }
 
@@ -197,7 +251,7 @@ final class IntegrationCoordinator {
                     tenantId: effectiveMSTenantID(for: preferences)
                 ) {
                     async let presenceTask = msGraph.fetchTeamsPresence(accessToken: token)
-                    async let calendarTask = msGraph.fetchCalendarView(accessToken: token, from: now.addingTimeInterval(-1800), to: windowEnd)
+                    async let calendarTask = msGraph.fetchCalendarView(accessToken: token, from: windowStart, to: windowEnd)
 
                     let (presence, outlookEvents) = try await (presenceTask, calendarTask)
                     cachedTeamsPresence = presence
@@ -215,8 +269,17 @@ final class IntegrationCoordinator {
             combinedEvents = await coachService.classifyEvents(combinedEvents, useAI: true)
         }
 
-        cachedCalendarEvents = combinedEvents
-        nextUpcomingEvent = combinedEvents
+        // Compute today's full-day meeting digest for local rhythm & meeting insights
+        todayMeetingDigest = WorkRhythmAnalyzer.makeDailyMeetingDigest(
+            events: combinedEvents,
+            on: now,
+            calendar: cal
+        )
+
+        let liveHorizonEnd = now.addingTimeInterval(4 * 3600)
+        let liveHorizonStart = now.addingTimeInterval(-3600)
+        cachedCalendarEvents = combinedEvents.filter { $0.endDate >= liveHorizonStart && $0.startDate <= liveHorizonEnd }
+        nextUpcomingEvent = cachedCalendarEvents
             .filter { $0.startDate > now && $0.classification != .personalOrAway }
             .sorted { $0.startDate < $1.startDate }
             .first

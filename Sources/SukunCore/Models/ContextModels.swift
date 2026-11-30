@@ -170,6 +170,8 @@ public struct SignalSnapshot: Equatable, Sendable {
     public let adaptiveIntervalMultiplier: Double
     /// Seconds elapsed since the user last switched frontmost applications (natural task-transition breakpoint).
     public let secondsSinceAppSwitch: TimeInterval?
+    /// True when the current hour falls inside the user's learned peak focus window (Mark et al., CHI 2014).
+    public let isInPeakFocusWindow: Bool
 
     public init(
         now: Date = Date(),
@@ -189,7 +191,8 @@ public struct SignalSnapshot: Equatable, Sendable {
         frontmostAppName: String? = nil,
         scheduleInsight: ScheduleInsight = .empty,
         adaptiveIntervalMultiplier: Double = 1.0,
-        secondsSinceAppSwitch: TimeInterval? = nil
+        secondsSinceAppSwitch: TimeInterval? = nil,
+        isInPeakFocusWindow: Bool = false
     ) {
         self.now = now
         self.hidIdleSeconds = hidIdleSeconds
@@ -209,6 +212,71 @@ public struct SignalSnapshot: Equatable, Sendable {
         self.scheduleInsight = scheduleInsight
         self.adaptiveIntervalMultiplier = adaptiveIntervalMultiplier
         self.secondsSinceAppSwitch = secondsSinceAppSwitch
+        self.isInPeakFocusWindow = isInPeakFocusWindow
+    }
+}
+
+/// Per-hour local-only activity telemetry (no window titles, keystrokes, or cloud storage).
+public struct HourlyActivityBucket: Codable, Equatable, Sendable {
+    /// Active non-meeting desk work seconds during this clock hour.
+    public var activeSeconds: TimeInterval = 0
+    /// Subset of `activeSeconds` spent in deep cognitive work (coding, writing, design).
+    public var deepFocusSeconds: TimeInterval = 0
+    /// Seconds spent in calls, calendar meetings, or presentations during this clock hour.
+    public var meetingSeconds: TimeInterval = 0
+
+    public init(
+        activeSeconds: TimeInterval = 0,
+        deepFocusSeconds: TimeInterval = 0,
+        meetingSeconds: TimeInterval = 0
+    ) {
+        self.activeSeconds = activeSeconds
+        self.deepFocusSeconds = deepFocusSeconds
+        self.meetingSeconds = meetingSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        activeSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .activeSeconds) ?? 0
+        deepFocusSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .deepFocusSeconds) ?? 0
+        meetingSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .meetingSeconds) ?? 0
+    }
+
+    public var totalSeconds: TimeInterval {
+        activeSeconds + meetingSeconds
+    }
+}
+
+/// Summary of one calendar day's busy meetings computed locally from EventKit / Microsoft Graph events.
+public struct DailyMeetingDigest: Codable, Equatable, Sendable {
+    public var meetingCount: Int
+    public var meetingMinutes: Int
+    public var backToBackChains: Int
+    /// Meeting counts keyed by `TimeOfDayBucket.rawValue` ("morning", "midday", "afternoon", "evening").
+    public var meetingsByPeriod: [String: Int]
+    /// Scheduled meeting minutes per clock hour (0...23).
+    public var meetingMinutesByHour: [Int: Int]
+
+    public static let empty = DailyMeetingDigest(
+        meetingCount: 0,
+        meetingMinutes: 0,
+        backToBackChains: 0,
+        meetingsByPeriod: [:],
+        meetingMinutesByHour: [:]
+    )
+
+    public init(
+        meetingCount: Int = 0,
+        meetingMinutes: Int = 0,
+        backToBackChains: Int = 0,
+        meetingsByPeriod: [String: Int] = [:],
+        meetingMinutesByHour: [Int: Int] = [:]
+    ) {
+        self.meetingCount = meetingCount
+        self.meetingMinutes = meetingMinutes
+        self.backToBackChains = backToBackChains
+        self.meetingsByPeriod = meetingsByPeriod
+        self.meetingMinutesByHour = meetingMinutesByHour
     }
 }
 
@@ -244,6 +312,18 @@ public struct DailyErgonomicStats: Codable, Equatable, Sendable {
     public var sittingBoutCounts: [String: Int] = [:]
     /// Completed stretches grouped by `BodyRegion.rawValue`.
     public var regionCounts: [String: Int] = [:]
+    /// Per-hour local desk/focus/meeting rhythm keyed by clock hour `0...23`.
+    public var hourlyBuckets: [Int: HourlyActivityBucket] = [:]
+    /// Today's busy meeting count derived from local calendars (EventKit / Outlook).
+    public var calendarMeetingCount: Int = 0
+    /// Total merged busy calendar meeting minutes today.
+    public var calendarMeetingMinutes: Int = 0
+    /// Number of back-to-back calendar meeting transitions (gap <= 5 min) today.
+    public var backToBackMeetingChains: Int = 0
+    /// Meeting counts grouped by `TimeOfDayBucket.rawValue`.
+    public var meetingsByPeriod: [String: Int] = [:]
+    /// Hardware/Teams live call sessions (>= 3 min) detected directly on this Mac (works even without Calendar).
+    public var liveCallSessionsCount: Int = 0
 
     public init(dateKey: String = DailyErgonomicStats.makeDateKey(for: Date())) {
         self.dateKey = dateKey
@@ -265,6 +345,12 @@ public struct DailyErgonomicStats: Codable, Equatable, Sendable {
         recentRegions = try container.decodeIfPresent([BodyRegion].self, forKey: .recentRegions) ?? []
         sittingBoutCounts = try container.decodeIfPresent([String: Int].self, forKey: .sittingBoutCounts) ?? [:]
         regionCounts = try container.decodeIfPresent([String: Int].self, forKey: .regionCounts) ?? [:]
+        hourlyBuckets = try container.decodeIfPresent([Int: HourlyActivityBucket].self, forKey: .hourlyBuckets) ?? [:]
+        calendarMeetingCount = try container.decodeIfPresent(Int.self, forKey: .calendarMeetingCount) ?? 0
+        calendarMeetingMinutes = try container.decodeIfPresent(Int.self, forKey: .calendarMeetingMinutes) ?? 0
+        backToBackMeetingChains = try container.decodeIfPresent(Int.self, forKey: .backToBackMeetingChains) ?? 0
+        meetingsByPeriod = try container.decodeIfPresent([String: Int].self, forKey: .meetingsByPeriod) ?? [:]
+        liveCallSessionsCount = try container.decodeIfPresent(Int.self, forKey: .liveCallSessionsCount) ?? 0
     }
 
     public static func makeDateKey(for date: Date, calendar: Calendar = .current) -> String {
@@ -291,6 +377,43 @@ public struct DailyErgonomicStats: Codable, Equatable, Sendable {
         }
     }
 
+    /// Accumulates local hourly activity telemetry (`0...23`), capped at 3600s per bucket to guard against anomalies.
+    public mutating func recordHourlyTick(
+        hour: Int,
+        seconds: TimeInterval,
+        isDeepFocus: Bool,
+        isMeeting: Bool
+    ) {
+        guard seconds > 0 else { return }
+        let clampedHour = max(0, min(23, hour))
+        var bucket = hourlyBuckets[clampedHour] ?? HourlyActivityBucket()
+        if isMeeting {
+            bucket.meetingSeconds = min(3600, bucket.meetingSeconds + seconds)
+        } else {
+            bucket.activeSeconds = min(3600, bucket.activeSeconds + seconds)
+            if isDeepFocus {
+                bucket.deepFocusSeconds = min(bucket.activeSeconds, bucket.deepFocusSeconds + seconds)
+            }
+        }
+        hourlyBuckets[clampedHour] = bucket
+    }
+
+    /// Idempotently merges today's full-day calendar digest so morning meetings are captured even if Sukun launched mid-day.
+    public mutating func applyCalendarMeetingDigest(_ digest: DailyMeetingDigest) {
+        calendarMeetingCount = digest.meetingCount
+        calendarMeetingMinutes = digest.meetingMinutes
+        backToBackMeetingChains = digest.backToBackChains
+        if !digest.meetingsByPeriod.isEmpty || digest.meetingCount == 0 {
+            meetingsByPeriod = digest.meetingsByPeriod
+        }
+        for (hour, mins) in digest.meetingMinutesByHour where mins > 0 {
+            let clampedHour = max(0, min(23, hour))
+            var bucket = hourlyBuckets[clampedHour] ?? HourlyActivityBucket()
+            bucket.meetingSeconds = min(3600, max(bucket.meetingSeconds, TimeInterval(mins * 60)))
+            hourlyBuckets[clampedHour] = bucket
+        }
+    }
+
     /// Records a finished sitting bout (>= 5 min) into `<30m`, `30–60m`, or `>60m` buckets.
     public mutating func recordSittingBout(durationSeconds: TimeInterval) {
         guard durationSeconds >= 300 else { return }
@@ -312,6 +435,22 @@ public struct DailyErgonomicStats: Codable, Equatable, Sendable {
 
     public var totalCompletedBreaks: Int {
         stretchesCompleted + naturalBreaksCredited
+    }
+
+    public var totalHourlyMeetingSeconds: TimeInterval {
+        hourlyBuckets.values.reduce(0) { $0 + $1.meetingSeconds }
+    }
+
+    public var totalHourlyDeepFocusSeconds: TimeInterval {
+        hourlyBuckets.values.reduce(0) { $0 + $1.deepFocusSeconds }
+    }
+
+    public var effectiveMeetingCount: Int {
+        max(calendarMeetingCount, liveCallSessionsCount)
+    }
+
+    public var effectiveMeetingMinutes: Int {
+        max(calendarMeetingMinutes, Int((totalHourlyMeetingSeconds / 60.0).rounded()))
     }
 }
 

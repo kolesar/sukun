@@ -67,6 +67,13 @@ public enum SSOConfiguration {
         }
     }
 
+    @MainActor
+    public static func openSystemCalendarPrivacy() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private static func firstNonEmpty(_ candidates: [String?]) -> String? {
         for raw in candidates {
             if let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {

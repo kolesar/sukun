@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-26.0%2B-0A84FF?logo=apple&logoColor=white" alt="Platform" /></a>
   <a href="https://swift.org/"><img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white" alt="Swift" /></a>
-  <a href="#build--run"><img src="https://img.shields.io/badge/Swift%20Testing-60%20passing-34C759" alt="Tests" /></a>
+  <a href="#build--run"><img src="https://img.shields.io/badge/Swift%20Testing-68%20passing-34C759" alt="Tests" /></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License" /></a>
 </p>
 
@@ -61,12 +61,21 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/insights.png" alt="Calm Insights & On-Device Break Coach" width="420" />
+      <img src="docs/screenshots/overview.png" alt="Live Overview & Quick Actions" width="420" />
       <br />
-      <strong>Calm Insights &amp; On-Device Break Coach</strong>
+      <strong>Live Overview &amp; Quick Actions</strong>
       <br />
-      <sub>Anti-guilt 7/30-day rolling rhythm, sitting-bout health (&lt;30m / 30–60m / 60m+), body region balance, private prayer rhythm, and streaming local AI coach</sub>
+      <sub>Glanceable break cadence, sitting-bout health, active calendar &amp; prayer status, and inline permission discovery banners</sub>
     </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/insights.png" alt="Calm Insights, Work Rhythm & On-Device Break Coach" width="420" />
+      <br />
+      <strong>Calm Insights, Work Rhythm &amp; Break Coach</strong>
+      <br />
+      <sub>Meetings &amp; day shape, local 24h peak-focus rhythm, anti-guilt 7/30-day rolling consistency, sitting-bout health, and streaming local AI coach</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/exercises.png" alt="Exercise Library" width="420" />
       <br />
@@ -74,8 +83,6 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
       <br />
       <sub>Browse all 13 stretches &amp; eye resets by body region with live animated posture previews, guided steps, safety cues, and scientific citations</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/prayer-first.png" alt="Prayer First Settings" width="420" />
       <br />
@@ -83,21 +90,30 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
       <br />
       <sub>6,600+ European &amp; Bosnian Takvim locations, custom seasonal Jamaat rules with Takvim clamping, adaptive alerts, and multi-language Dhikr</sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/smart-audio.png" alt="Smart Delivery, Audio & Contextual Adaptation" width="420" />
       <br />
       <strong>Smart Delivery, Audio &amp; Adaptation</strong>
       <br />
-      <sub>Gentle corner-card delivery with live previews, typing-lull protection, synthesized chimes, breathing pacer, and contextual bandit insights</sub>
+      <sub>Gentle corner-card delivery with live previews, typing-lull protection, synthesized chimes, breathing pacer, and adaptive break policy</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/calendars.png" alt="Local Context Sensors, Apple Calendar & Microsoft 365" width="420" />
       <br />
       <strong>Local Context Sensors &amp; Calendar Presence</strong>
       <br />
       <sub>Hardware mic/cam detection, Focus status, zero-config Apple Calendar (iCloud, Google &amp; Exchange), and optional Microsoft 365 &amp; live Teams presence</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/general.png" alt="General, 10-Language & Appearance Settings" width="420" />
+      <br />
+      <strong>General, 10-Language &amp; Appearance Settings</strong>
+      <br />
+      <sub>Overflow-proof runtime language switching (10 languages incl. Arabic &amp; Urdu RTL), adaptive appearance control, work hours, and Launch at Login</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/about-updates.png" alt="About & Zero-Dependency GitHub Releases Updater" width="420" />
@@ -119,12 +135,15 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
   - **Tier 1 (`FloatingNudgeView`)**: Starts as a quiet, non-activating corner card showing body region, duration, posture (`Seated` / `Standing`), and snooze (`5m` / `15m`) options. Never hijacks your screen by default (`"Whenever you're ready"`), with optional auto-escalation that **pauses on hover**. Clicking **Start Now** opens the exact exercise shown on the card.
   - **Tier 2 (`OverlayView`)**: A serene multi-display full-screen break overlay designed around 3 quiet focal points—breath-synced posture silhouette, single distance-readable step cue, and an optional contemplative slot (breath-synced Dhikr or brief safety cue)—with auto-fading chrome, breathing pacer (**4-4-6 Resonance** or **Physiological Sigh**), calm timer mode, and optional eyes-free voice cues.
 - **Evidence-Based Movement Library (`ExerciseLibrary` & `ExerciseLibraryView`)**: 12 physical-therapy desk stretches targeting neck, shoulders, thoracic spine, wrists/median nerve, hips, and calves plus the **20-20-20** eye reset and 2-hour continuous sitting circulation walks—browsable anytime with live posture animations and ergonomic science citations.
-- **Anti-Guilt Insights (`InsightsView` & `DailyHistoryStore`)**: 7-day and 30-day rolling consistency (*"No streaks · Rest days count"*), sitting-bout health distribution (`<30m`, `30–60m`, `60m+`), body region balance with 1-click targeted stretches, and a private, non-gamified 7-day prayer rhythm view.
+- **Work Rhythm, Meeting Insights & Anti-Guilt Analytics (`WorkRhythmAnalyzer`, `InsightsView` & `DailyHistoryStore`)**:
+  - **Meetings & Day Shape**: Summarizes today's meeting count, total meeting time, and longest uninterrupted focus block locally from your calendars.
+  - **Daily Rhythm & Peak Focus**: Tracks hourly active computer minutes locally on-device to visualize your 24-hour energy shape and identify peak focus windows.
+  - **Anti-Guilt Consistency**: 7-day and 30-day rolling rhythm (*"No streaks · Rest days count"*), sitting-bout health distribution (`<30m`, `30–60m`, `60m+`), body region balance with 1-click targeted stretches, and a private, non-gamified 7-day prayer rhythm view.
+- **Science-Backed Adaptive Break Policy & Contextual Bandit (`AdaptiveBreakPolicy` & `AdaptationProfile`)**: Pairs on-device contextual bandit learning (time of day, work mode, exercise affinity) with deterministic ergonomic rules—protecting peak-focus flow, preferring standing resets after lunch, suggesting upper-body decompression after meetings, and tightening cadence during afternoon energy dips.
 - **Multi-Turn Streaming On-Device AI Coach (`BreakCoachService`)**: Uses Apple's on-device `FoundationModels` (`SystemLanguageModel`) with live tool-calling (query schedule, check stats, update focus note, pause reminders, inspect next prayer, or start a targeted stretch), daily reflections, and local calendar event classification—with deterministic rule-based fallbacks when unavailable.
-- **Contextual Bandit Adaptation (`AdaptationProfile`)**: Learns your preferred break rhythm across time of day, active work mode, and exercise affinity privately on-device.
-- **Zero-Config Calendars & Presence**: Native **Apple Calendar (`EventKit`)** automatically reads iCloud, Google, and Exchange calendars synced in macOS Internet Accounts with zero OAuth setup—plus optional **Microsoft 365 & Live Teams Presence** (OAuth2 PKCE + CSRF state validation, MDM/Company Portal SSO awareness).
+- **Zero-Config Calendars, Discoverability & Presence**: Native **Apple Calendar (`EventKit`)** automatically reads iCloud, Google, and Exchange calendars synced in macOS Internet Accounts with zero OAuth setup—surfaced via calm inline permission banners (`SukunInlineBanner`), a sidebar status dot, and persistent local code signing (`scripts/build-app.sh`) so macOS privacy grants survive rebuilds—plus optional **Microsoft 365 & Live Teams Presence** (OAuth2 PKCE + CSRF state validation, MDM/Company Portal SSO awareness).
 - **Lightweight 3-Step Onboarding (`OnboardingView`)**: Welcomes new users with calm defaults across work rhythm, optional Prayer First setup, Apple Calendar access, and Launch at Login (`SMAppService`).
-- **10-Language Localization & Atomic Design System (`SukunLocalizer` & `LocalizationController`)**: Full runtime interface localization (English, Bosnian, German, Turkish, French, Arabic with RTL layout, Urdu with RTL layout, Albanian, Slovenian, Macedonian), global keyboard shortcut (`⌃⌥B`), and WCAG 2.2 AA contrast-adaptive components.
+- **Overflow-Proof 10-Language & RTL Design System (`SukunLocalizer`, `LocalizationController` & `SukunMolecules`)**: Full runtime interface localization (English, Bosnian, German, Turkish, French, Arabic with RTL layout, Urdu with RTL layout, Albanian, Slovenian, Macedonian) backed by adaptive `SukunSegmentedControl`, `SukunFlowLayout`, and `ViewThatFits` rows verified overflow-free across all 10 languages, a global keyboard shortcut (`⌃⌥B`), and WCAG 2.2 AA contrast-adaptive components.
 - **Calm Zero-Dependency GitHub Releases Updater (`AppUpdateService` & `UpdateCoordinator`)**:
   - Checks GitHub Releases via a CDN-backed `latest.json` manifest (with a `302` `/releases/latest` redirect fallback) so routine checks never hit GitHub's 60 req/hr unauthenticated API limit.
   - Notifies users gently only outside active calls, Focus mode, full-screen presentations, and break overlays—paired with a persistent menu-bar popover banner and sidebar badge.
@@ -186,14 +205,14 @@ Designed to prioritize obligatory prayers ahead of desk breaks while respecting 
 # Compile package targets
 swift build
 
-# Run unit tests (Swift Testing — 60 tests)
+# Run unit tests (Swift Testing — 68 tests)
 swift test
 
-# Build signed app bundle at build/Sukun.app (with AppIcon.icns)
+# Build signed app bundle at build/Sukun.app (auto-detects stable signing identity when available)
 ./scripts/build-app.sh
 
 # Package a GitHub Release archive (.zip via ditto, .sha256, and latest.json)
-./scripts/release-package.sh 1.1.0 2
+./scripts/release-package.sh 1.2.0 3
 
 # Launch the menu bar app
 open build/Sukun.app
@@ -216,7 +235,7 @@ Sukun ships with an automated GitHub Actions release pipeline ([`.github/workflo
    - Save the printed **private key** in GitHub under **Settings → Secrets and variables → Actions → `SUKUN_ED25519_PRIVATE_KEY`** (never commit private keys to Git).
 2. **Publish a New Release:**
    ```bash
-   git tag v1.2.0
+   git tag -a v1.2.0 -m "Sukun v1.2.0"
    git push origin v1.2.0
    ```
    GitHub Actions runs `swift test`, packages `Sukun.app` with `ditto`, computes SHA-256 (and optional Ed25519 signature), publishes the GitHub Release assets, and uploads `latest.json` last so installed clients never encounter a 404.
@@ -235,7 +254,8 @@ Sources/SukunCore/
 │                   # WorkContextProbe, ScheduleAnalyzer
 ├── Integrations/   # OAuth2PKCEClient, KeychainStore, EventKitCalendarService,
 │                   # MicrosoftGraphAuth, MicrosoftGraphService, SSOConfiguration
-├── Intelligence/   # BreakCoachService (FoundationModels streaming + tools), AdaptationProfile
+├── Intelligence/   # BreakCoachService (FoundationModels streaming + tools), AdaptationProfile,
+│                   # AdaptiveBreakPolicy, WorkRhythmAnalyzer
 ├── Localization/   # SukunLocalizer & 10 bundled JSON catalogs (incl. RTL support)
 ├── Models/         # ErgonomicModels (incl. DailyHistoryStore), ExerciseLibrary, ContextModels,
 │                   # AccessibilityContrast
@@ -253,7 +273,8 @@ Sources/Sukun/
 │   ├── UpdateCoordinator.swift      # Background GitHub Releases checks, calm alerts & 1-click installs
 │   └── AppCoordinator.swift         # Composed domain orchestrator & coach session bridge
 ├── UI/
-│   ├── DesignSystem/                # SukunDesignTokens, SukunAtoms, SukunMolecules
+│   ├── DesignSystem/                # SukunDesignTokens, SukunAtoms (incl. SukunFlowLayout),
+│   │                                # SukunMolecules (incl. SukunInlineBanner, SukunSegmentedControl)
 │   ├── GlobalHotKeyService.swift    # System-wide ⌃⌥B break toggle
 │   ├── LocalizationController.swift # Runtime language & appearance switching
 │   └── WindowManager.swift          # Status item, popover, Dashboard & Onboarding windows, HUDs & overlays
@@ -261,16 +282,16 @@ Sources/Sukun/
 │   ├── OnboardingView.swift         # 3-step first-run setup guide with calm defaults
 │   └── Settings/
 │       ├── SukunDashboardView.swift # Dedicated NavigationSplitView Settings & Insights window
-│       ├── OverviewTabView.swift    # Live dashboard overview & quick status cards
-│       ├── InsightsView.swift       # 7/30-day rolling rhythm, sitting bouts, prayer rhythm & AI chat
+│       ├── OverviewTabView.swift    # Live dashboard overview, quick status cards & inline banners
+│       ├── InsightsView.swift       # Meetings & day shape, 24h rhythm, 7/30d consistency & AI chat
 │       ├── GeneralSettingsTabView.swift # Language, theme, break rhythm, work hours & Launch at Login
 │       ├── PrayerFirstTabView.swift # Takvim/AlAdhan providers, custom rules & Dhikr settings
-│       ├── SmartAudioTabView.swift  # Gentle delivery, HUD previews, audio, breathing & bandit view
+│       ├── SmartAudioTabView.swift  # Gentle delivery, HUD previews, audio, breathing & adaptation
 │       ├── CalendarsTabView.swift   # Local sensors, zero-config Apple Calendar & M365 SSO
 │       ├── ExerciseLibraryView.swift # Categorized exercise browser, live animations & science notes
 │       ├── AboutTabView.swift       # Live version, Software Updates card, privacy & keyboard shortcuts
 │       └── SettingsComponents.swift # KeyPath binding helper, cached formatters & badges
-├── SettingsView.swift               # Slim menu-bar popover with calm update banner
+├── SettingsView.swift               # Slim menu-bar popover with calm update & calendar banners
 ├── FloatingNudgeView.swift          # Tier-1 Liquid Glass stretch & 20-20-20 floating HUD
 ├── PrayerNudgeView.swift            # Floating Prayer First HUD (stacked above stretch HUD)
 ├── OverlayView.swift                # Tier-2 calm full-screen stretch overlay & Dhikr card
@@ -285,14 +306,15 @@ Tests/SukunTests/
 ├── ExerciseAndIntegrationTests.swift
 ├── LocalizationAndDesignTests.swift
 ├── PrayerAndDhikrTests.swift
-└── VaktijaAndCacheIntegrityTests.swift
+├── VaktijaAndCacheIntegrityTests.swift
+└── WorkRhythmAndAdaptivePolicyTests.swift
 ```
 
 ---
 
 ## Privacy & Security
 
-- **100% Local Context Sensing**: HID idle timing, active mic/camera state, Focus mode, rolling 30-day wellness history, and private prayer rhythm stay strictly on your Mac—no analytics or telemetry ever leave your device.
+- **100% Local Context Sensing**: HID idle timing, hourly work rhythm buckets, active mic/camera state, Focus mode, rolling 30-day wellness history, and private prayer rhythm stay strictly on your Mac—no analytics or telemetry ever leave your device.
 - **On-Device Intelligence**: `FoundationModels` coaching, daily reflections, and calendar event classification run locally on Apple Silicon.
 - **Secure Credentials**: Optional Microsoft 365 / Teams integration uses **OAuth2 PKCE + CSRF state verification** with tokens stored in the **macOS Keychain**.
 

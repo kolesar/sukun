@@ -4,8 +4,21 @@ import Foundation
 @MainActor
 public final class EventKitCalendarService {
     private let store = EKEventStore()
+    private var hadReadAccess = false
 
     public init() {}
+
+    private func ensureStoreSyncedForReadAccess() -> Bool {
+        guard hasReadAccess else {
+            hadReadAccess = false
+            return false
+        }
+        if !hadReadAccess {
+            store.reset()
+            hadReadAccess = true
+        }
+        return true
+    }
 
     public var isUsageDescriptionConfigured: Bool {
         let full = (Bundle.main.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") as? String)?
@@ -26,11 +39,15 @@ public final class EventKitCalendarService {
 
     public func requestFullAccess() async -> Bool {
         guard isUsageDescriptionConfigured else { return false }
-        if hasReadAccess { return true }
+        if hasReadAccess {
+            _ = ensureStoreSyncedForReadAccess()
+            return true
+        }
         do {
             let granted = try await store.requestFullAccessToEvents()
             if granted {
                 store.reset()
+                hadReadAccess = true
             }
             return granted
         } catch {
@@ -39,7 +56,7 @@ public final class EventKitCalendarService {
     }
 
     public func syncedAccountLabels() -> [String] {
-        guard hasReadAccess else { return [] }
+        guard ensureStoreSyncedForReadAccess() else { return [] }
         var labels: [String] = []
         for source in store.sources {
             let title = source.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -62,7 +79,7 @@ public final class EventKitCalendarService {
     }
 
     public func fetchEvents(from start: Date, to end: Date) -> [CalendarEventSummary] {
-        guard hasReadAccess else { return [] }
+        guard ensureStoreSyncedForReadAccess() else { return [] }
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
         let ekEvents = store.events(matching: predicate)
 

@@ -16,6 +16,7 @@ struct SettingsView: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var coachPromptText: String = ""
+    @State private var isRequestingCalendar: Bool = false
 
     private var loc: LocalizationController { coordinator.localization }
 
@@ -29,6 +30,10 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if coordinator.updates.hasVisibleUpdate, let update = coordinator.updates.availableUpdate {
                         updateAvailableBanner(update)
+                    }
+
+                    if let prompt = coordinator.integrations.appleCalendarPermissionPrompt(preferences: coordinator.preferences) {
+                        calendarPermissionBanner(prompt)
                     }
 
                     telemetryCard
@@ -139,6 +144,43 @@ struct SettingsView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.orange.opacity(contrast == .increased ? 0.55 : 0.28), lineWidth: 1)
         )
+    }
+
+    // MARK: - Calendar Permission Banner
+
+    @ViewBuilder
+    private func calendarPermissionBanner(_ prompt: AppleCalendarPermissionPrompt) -> some View {
+        switch prompt {
+        case .requestAccess:
+            SukunInlineBanner(
+                symbol: "calendar.badge.clock",
+                title: loc.t("calendarBanner.compactRequestTitle", fallback: "Allow Apple Calendar access"),
+                subtitle: loc.t("calendarBanner.compactRequestSub", fallback: "Yield to meetings & track daily call rhythm"),
+                tint: .blue,
+                actionLabel: loc.t("calendarBanner.compactAllow", fallback: "Allow"),
+                isBusy: isRequestingCalendar,
+                compact: true,
+                onAction: {
+                    isRequestingCalendar = true
+                    Task {
+                        await coordinator.requestCalendarAccessAndRefresh()
+                        isRequestingCalendar = false
+                    }
+                }
+            )
+        case .openSystemSettings:
+            SukunInlineBanner(
+                symbol: "calendar.badge.exclamationmark",
+                title: loc.t("calendarBanner.compactDisabledTitle", fallback: "Calendar permission disabled"),
+                subtitle: loc.t("calendarBanner.compactDisabledSub", fallback: "Enable Sukun in macOS Privacy → Calendars"),
+                tint: .orange,
+                actionLabel: loc.t("calendarBanner.compactSettings", fallback: "Settings"),
+                compact: true,
+                onAction: {
+                    coordinator.integrations.openCalendarPrivacySettings()
+                }
+            )
+        }
     }
 
     // MARK: - Live Telemetry
@@ -275,6 +317,8 @@ struct SettingsView: View {
                 } label: {
                     Label(loc.t("popover.takeBreak", fallback: "Stretch Now"), systemImage: "figure.cooldown")
                         .font(SukunType.captionMedium)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -285,6 +329,7 @@ struct SettingsView: View {
                 } label: {
                     Label("20-20-20", systemImage: "eye")
                         .font(SukunType.captionMedium)
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -297,6 +342,7 @@ struct SettingsView: View {
                     } label: {
                         Text(loc.t("common.resume", fallback: "Resume"))
                             .font(SukunType.captionMedium)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -306,6 +352,8 @@ struct SettingsView: View {
                     } label: {
                         Text(loc.t("dashboard.pause45", fallback: "Pause 45m"))
                             .font(SukunType.captionMedium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -316,6 +364,7 @@ struct SettingsView: View {
                 } label: {
                     Text(loc.t("common.refresh", fallback: "Reset"))
                         .font(SukunType.captionMedium)
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -327,15 +376,15 @@ struct SettingsView: View {
 
     private var quickCoachSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+            SukunFlowLayout(spacing: 6, lineSpacing: 6) {
                 coachQuickChip(loc.t("insights.coachChipStretch", fallback: "What to stretch?"))
                 coachQuickChip("20-20-20")
-                coachQuickChip("Busy 30m")
-                Spacer(minLength: 0)
+                coachQuickChip(loc.t("insights.coachChipPlan", fallback: "Plan my afternoon"))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 6) {
-                TextField(loc.t("insights.coachAsk", fallback: "Ask coach…"), text: $coachPromptText)
+                TextField(loc.t("insights.coachInputPlaceholder", fallback: "Ask on-device coach…"), text: $coachPromptText)
                     .textFieldStyle(.roundedBorder)
                     .font(SukunType.caption)
                     .onSubmit { submitCoachPrompt() }

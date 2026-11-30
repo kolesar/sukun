@@ -59,21 +59,25 @@ struct SmartAudioTabView: View {
 
             SukunDivider()
 
-            HStack {
+            VStack(alignment: .leading, spacing: SukunSpace.sm) {
                 Text(loc.t("sound.livePreviews", fallback: "Live previews"))
                     .font(SukunType.captionMedium)
                     .foregroundStyle(.secondary)
-                Spacer()
-                Button(loc.t("sound.previewStretch", fallback: "Preview stretch HUD")) {
-                    coordinator.previewBreakNudge()
+
+                SukunFlowLayout(spacing: SukunSpace.sm, lineSpacing: SukunSpace.sm) {
+                    Button(loc.t("sound.previewStretch", fallback: "Preview stretch HUD")) {
+                        coordinator.previewBreakNudge()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+
+                    Button(loc.t("sound.previewEye", fallback: "Preview eye-reset HUD")) {
+                        coordinator.triggerEyeResetNow()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
                 }
-                .font(SukunType.captionMedium)
-                .buttonStyle(.bordered)
-                Button(loc.t("sound.previewEye", fallback: "Preview eye-reset HUD")) {
-                    coordinator.triggerEyeResetNow()
-                }
-                .font(SukunType.captionMedium)
-                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -86,17 +90,16 @@ struct SmartAudioTabView: View {
                 .font(SukunType.body)
 
             if coordinator.preferences.soundEnabled {
-                HStack {
-                    Text(loc.t("sound.theme", fallback: "Theme"))
-                        .font(SukunType.body)
-                    Spacer()
+                SukunSettingRow(
+                    title: loc.t("sound.theme", fallback: "Theme")
+                ) {
                     Picker("", selection: coordinator.binding(\.soundTheme)) {
                         ForEach(SoundTheme.allCases, id: \.self) { theme in
                             Text(ContentText.soundTheme(theme)).tag(theme)
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(minWidth: 170, maxWidth: 230)
                 }
 
                 HStack {
@@ -120,17 +123,16 @@ struct SmartAudioTabView: View {
         SukunCard {
             SukunEyebrow(text: loc.t("sound.breathPacing", fallback: "BREATH PACING"))
 
-            HStack {
-                Text(loc.t("sound.cadence", fallback: "Cadence"))
-                    .font(SukunType.body)
-                Spacer()
+            SukunSettingRow(
+                title: loc.t("sound.cadence", fallback: "Cadence")
+            ) {
                 Picker("", selection: coordinator.binding(\.breathCadence)) {
                     ForEach(BreathCadence.allCases, id: \.self) { cadence in
                         Text(ContentText.breathCadence(cadence)).tag(cadence)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 215)
+                .frame(minWidth: 185, maxWidth: 245)
             }
 
             Toggle(loc.t("sound.spokenCues", fallback: "Spoken cues"), isOn: coordinator.binding(\.voiceCoachEnabled))
@@ -211,12 +213,13 @@ private struct LearnedDetailsPanel: View {
         let hourlyEntries = profile.hourlyPacingAdjustments()
 
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+            SukunFlowLayout(spacing: 6, lineSpacing: 6) {
                 LearnedCountBadge(label: "Done", count: profile.totalCompletions, tint: .green)
                 LearnedCountBadge(label: "Snoozed", count: profile.totalSnoozes, tint: .orange)
                 LearnedCountBadge(label: "Skipped", count: profile.totalSkips, tint: .secondary)
                 LearnedCountBadge(label: "Swapped", count: profile.totalSwaps, tint: .blue)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if !workBreakdown.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {

@@ -2,54 +2,54 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
-    <key>CFBundleExecutable</key>
-    <string>Sukun</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.sukun.app</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleName</key>
-    <string>Sukun</string>
-    <key>CFBundleDisplayName</key>
-    <string>Sukun</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.1.0</string>
-    <key>CFBundleVersion</key>
-    <string>2</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>26.0</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSFocusStatusUsageDescription</key>
-    <string>Sukun optionally checks your Focus status so it stays quiet and avoids chimes or overlays during Do Not Disturb or Work Focus.</string>
-    <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Sukun optionally reads your calendar events so it never interrupts meetings and can suggest mindful breaks right after calls end.</string>
-    <key>NSCalendarsUsageDescription</key>
-    <string>Sukun optionally reads your calendar events so it never interrupts meetings and can suggest mindful breaks right after calls end.</string>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleTypeRole</key>
-            <string>Editor</string>
-            <key>CFBundleURLName</key>
-            <string>com.sukun.app.oauth</string>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>sukun</string>
-            </array>
-        </dict>
-    </array>
-    <key>NSHumanReadableCopyright</key>
-    <string>MIT License</string>
-    <key>SukunGitHubOwner</key>
-    <string>kolesar</string>
-    <key>SukunGitHubRepo</key>
-    <string>sukun</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Sukun</string>
+	<key>CFBundleExecutable</key>
+	<string>Sukun</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.sukun.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Sukun</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.2.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.sukun.app.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sukun</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>3</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Sukun optionally reads your calendar events so it never interrupts meetings and can suggest mindful breaks right after calls end.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Sukun optionally reads your calendar events so it never interrupts meetings and can suggest mindful breaks right after calls end.</string>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>Sukun optionally checks your Focus status so it stays quiet and avoids chimes or overlays during Do Not Disturb or Work Focus.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License</string>
+	<key>SukunGitHubOwner</key>
+	<string>kolesar</string>
+	<key>SukunGitHubRepo</key>
+	<string>sukun</string>
 </dict>
 </plist>

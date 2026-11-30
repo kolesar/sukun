@@ -24,6 +24,9 @@ public final class ContextEngine {
     private var awayAccumulatedSeconds: TimeInterval = 0
     private var naturalBreakCreditedThisAway: Bool = false
     private var wasDeferredInMeeting: Bool = false
+    private var currentMeetingSeconds: TimeInterval = 0
+    private var lastCompletedMeetingMinutes: Int = 0
+    private var lastMeetingEndedAt: Date?
     private var flowDeferralStartedAt: Date?
     private var pendingNudge: (kind: BreakKind, startedAt: Date, reason: String)?
     private var lastAdaptiveMultiplier: Double = 1.0
@@ -169,12 +172,29 @@ public final class ContextEngine {
         }
 
         // 5. While in meeting/call/Focus, accumulate sitting time silently without interrupting
+        let currentHour = calendar.component(.hour, from: now)
         if hasActiveCallOrMeeting {
+            let isRealMeetingOrCall = blockReasons.contains { reason in
+                switch reason {
+                case .manualPause, .focusModeActive:
+                    return false
+                default:
+                    return true
+                }
+            }
             stats.activeDeskSecondsToday += dt
             stats.continuousSittingSeconds += dt
             stats.longestSittingStreakSeconds = max(stats.longestSittingStreakSeconds, stats.continuousSittingSeconds)
             activePostureSeconds += dt
             activeEyeSeconds += dt
+            if isRealMeetingOrCall {
+                currentMeetingSeconds += dt
+                stats.recordHourlyTick(hour: currentHour, seconds: dt, isDeepFocus: false, isMeeting: true)
+            } else if !blockReasons.contains(.manualPause) {
+                let isDeep = snapshot.frontmostAppCategory == .codingAndWriting
+                    || snapshot.frontmostAppCategory == .designOrCreative
+                stats.recordHourlyTick(hour: currentHour, seconds: dt, isDeepFocus: isDeep, isMeeting: false)
+            }
             wasDeferredInMeeting = blockReasons.contains { $0 != .manualPause }
             flowDeferralStartedAt = nil
 
@@ -182,6 +202,8 @@ public final class ContextEngine {
             pendingNudge = nil
             mode = .deferredInMeeting(reasons: blockReasons)
             return hadPending ? .dismissPrompts(reason: "Meeting or Focus started") : .none
+        } else if currentMeetingSeconds > 0 {
+            finalizeCompletedMeetingSession(endedAt: now)
         }
 
         // 6. Active desk time
@@ -190,6 +212,16 @@ public final class ContextEngine {
         stats.longestSittingStreakSeconds = max(stats.longestSittingStreakSeconds, stats.continuousSittingSeconds)
         activePostureSeconds += dt
         activeEyeSeconds += dt
+        let isDeepFocusCategory = preferences.useFrontmostAppContext && (
+            snapshot.frontmostAppCategory == .codingAndWriting
+                || snapshot.frontmostAppCategory == .designOrCreative
+        )
+        stats.recordHourlyTick(
+            hour: currentHour,
+            seconds: dt,
+            isDeepFocus: isDeepFocusCategory,
+            isMeeting: false
+        )
         if preferences.useFrontmostAppContext {
             adaptationProfile.recordActiveWork(
                 category: snapshot.frontmostAppCategory,
@@ -275,9 +307,15 @@ public final class ContextEngine {
             return sinceSwitch <= 4.0 && snapshot.hidIdleSeconds >= 1.5
         }()
 
-        let effectiveMaxDeferral: TimeInterval = snapshot.scheduleInsight.isHighCognitiveLoadContext
-            ? min(300, TimeInterval(preferences.maxFlowDeferralSeconds) * 1.5)
-            : TimeInterval(preferences.maxFlowDeferralSeconds)
+        let effectiveMaxDeferral: TimeInterval = {
+            if snapshot.scheduleInsight.isHighCognitiveLoadContext {
+                return min(300, TimeInterval(preferences.maxFlowDeferralSeconds) * 1.5)
+            }
+            if snapshot.isInPeakFocusWindow {
+                return min(270, TimeInterval(preferences.maxFlowDeferralSeconds) * 1.35)
+            }
+            return TimeInterval(preferences.maxFlowDeferralSeconds)
+        }()
 
         if !isNaturalAppSwitchBreakpoint && snapshot.hidIdleSeconds < TimeInterval(preferences.waitForInputLullSeconds) {
             if flowDeferralStartedAt == nil {
@@ -357,15 +395,48 @@ public final class ContextEngine {
         case .microStretch:
             activePostureSeconds = 0
             activeEyeSeconds = 0
+            lastCompletedMeetingMinutes = 0
+            lastMeetingEndedAt = nil
             if exercise.requiresStanding {
                 finishCurrentSittingBout()
             }
         case .walkingBreak:
             activePostureSeconds = 0
             activeEyeSeconds = 0
+            lastCompletedMeetingMinutes = 0
+            lastMeetingEndedAt = nil
             finishCurrentSittingBout()
         }
         mode = .working
+    }
+
+    /// Merges today's full-day calendar meeting digest into `stats` without disturbing live timers.
+    public func applyCalendarMeetingDigest(_ digest: DailyMeetingDigest, now: Date = Date()) {
+        rolloverDayIfNeeded(now: now)
+        stats.applyCalendarMeetingDigest(digest)
+    }
+
+    /// Returns the duration (in minutes) of a recently finished meeting/call if it ended within the last 10 minutes
+    /// and hasn't already been followed by a completed movement break (Riedl et al., 2023).
+    public func recentCompletedMeetingMinutes(at now: Date = Date()) -> Int {
+        guard let endedAt = lastMeetingEndedAt,
+              now.timeIntervalSince(endedAt) <= 600 else {
+            return 0
+        }
+        return lastCompletedMeetingMinutes
+    }
+
+    private func finalizeCompletedMeetingSession(endedAt now: Date) {
+        let durationSeconds = currentMeetingSeconds
+        currentMeetingSeconds = 0
+        if durationSeconds >= 180 {
+            stats.liveCallSessionsCount += 1
+        }
+        let mins = Int((durationSeconds / 60.0).rounded())
+        if mins >= 15 {
+            lastCompletedMeetingMinutes = mins
+            lastMeetingEndedAt = now
+        }
     }
 
     public func markBreakSkipped(kind: BreakKind, exercise: Exercise? = nil, at now: Date = Date()) {
@@ -489,6 +560,9 @@ public final class ContextEngine {
             flowDeferralStartedAt = nil
             snoozedUntil = nil
             lastPreMarathonKey = nil
+            currentMeetingSeconds = 0
+            lastCompletedMeetingMinutes = 0
+            lastMeetingEndedAt = nil
         }
     }
 }

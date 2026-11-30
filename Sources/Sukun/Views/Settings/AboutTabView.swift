@@ -53,7 +53,7 @@ struct AboutTabView: View {
                         Text(loc.t("about.tagline", fallback: "سكون — calm stillness in motion"))
                             .font(SukunType.body)
                             .foregroundStyle(.secondary)
-                        HStack(spacing: SukunSpace.sm) {
+                        SukunFlowLayout(spacing: SukunSpace.sm, lineSpacing: SukunSpace.xs) {
                             SukunBadge(
                                 text: installedVersionLabel,
                                 tint: .orange

@@ -7,6 +7,7 @@ struct OverviewTabView: View {
     var onOpenSection: ((DashboardSection) -> Void)? = nil
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var isRequestingCalendar: Bool = false
 
     private var loc: LocalizationController { coordinator.localization }
 
@@ -32,6 +33,10 @@ struct OverviewTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SukunSpace.lg) {
+            if let prompt = coordinator.integrations.appleCalendarPermissionPrompt(preferences: coordinator.preferences) {
+                calendarPermissionBanner(prompt)
+            }
+
             heroStatusCard
             todayMetricsSection
             quickResetsCard
@@ -43,6 +48,39 @@ struct OverviewTabView: View {
             weekAndEvidenceCard
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func calendarPermissionBanner(_ prompt: AppleCalendarPermissionPrompt) -> some View {
+        switch prompt {
+        case .requestAccess:
+            SukunInlineBanner(
+                symbol: "calendar.badge.clock",
+                title: loc.t("calendarBanner.requestTitle", fallback: "Connect Apple Calendar to protect your meetings"),
+                subtitle: loc.t("calendarBanner.requestSub", fallback: "Grant local read-only access so Sukun automatically yields to calls and schedules breaks around meeting blocks."),
+                tint: .blue,
+                actionLabel: loc.t("calendarBanner.allowAction", fallback: "Allow Access"),
+                isBusy: isRequestingCalendar,
+                onAction: {
+                    isRequestingCalendar = true
+                    Task {
+                        await coordinator.requestCalendarAccessAndRefresh()
+                        isRequestingCalendar = false
+                    }
+                }
+            )
+        case .openSystemSettings:
+            SukunInlineBanner(
+                symbol: "calendar.badge.exclamationmark",
+                title: loc.t("calendarBanner.disabledTitle", fallback: "Apple Calendar access is turned off in macOS"),
+                subtitle: loc.t("calendarBanner.disabledSub", fallback: "Enable Sukun under System Settings → Privacy & Security → Calendars so meeting-aware breaks and insights work."),
+                tint: .orange,
+                actionLabel: loc.t("calendarBanner.settingsAction", fallback: "Open Settings"),
+                onAction: {
+                    coordinator.integrations.openCalendarPrivacySettings()
+                }
+            )
+        }
     }
 
     // MARK: - Live Status & Sitting Bout
@@ -103,31 +141,32 @@ struct OverviewTabView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: SukunSpace.sm) {
-                Button {
-                    coordinator.triggerStretchNow()
-                } label: {
-                    Label(loc.t("dashboard.takeBreak", fallback: "Take a break"), systemImage: "figure.cooldown")
+            HStack(alignment: .center, spacing: SukunSpace.sm) {
+                SukunFlowLayout(spacing: SukunSpace.sm, lineSpacing: SukunSpace.sm) {
+                    Button {
+                        coordinator.triggerStretchNow()
+                    } label: {
+                        Label(loc.t("dashboard.takeBreak", fallback: "Take a break"), systemImage: "figure.cooldown")
+                            .font(SukunType.bodyMedium)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+
+                    if coordinator.isManuallyPaused {
+                        Button(loc.t("common.resume", fallback: "Resume")) {
+                            coordinator.clearManualPause()
+                        }
                         .font(SukunType.bodyMedium)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-
-                if coordinator.isManuallyPaused {
-                    Button(loc.t("common.resume", fallback: "Resume")) {
-                        coordinator.clearManualPause()
+                        .buttonStyle(.bordered)
+                    } else {
+                        Button(loc.t("dashboard.pause45", fallback: "Pause 45m")) {
+                            coordinator.pauseFor(minutes: 45)
+                        }
+                        .font(SukunType.bodyMedium)
+                        .buttonStyle(.bordered)
                     }
-                    .font(SukunType.bodyMedium)
-                    .buttonStyle(.bordered)
-                } else {
-                    Button(loc.t("dashboard.pause45", fallback: "Pause 45m")) {
-                        coordinator.pauseFor(minutes: 45)
-                    }
-                    .font(SukunType.bodyMedium)
-                    .buttonStyle(.bordered)
                 }
-
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if coordinator.preferences.globalShortcutEnabled {
                     SukunKeyCap(label: "⌃⌥B")
@@ -218,7 +257,9 @@ struct OverviewTabView: View {
                 Text(title)
                     .font(SukunType.cardTitle)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(SukunType.caption)
                     .foregroundStyle(.secondary)
@@ -226,7 +267,7 @@ struct OverviewTabView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(SukunSpace.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: SukunRadius.control, style: .continuous)
                     .fill(tint.opacity(contrast == .increased ? 0.16 : 0.08))
@@ -255,44 +296,63 @@ struct OverviewTabView: View {
                 }
             }
 
-            HStack(alignment: .center, spacing: SukunSpace.md) {
-                Image(systemName: status.nextPrayer?.prayer.sfSymbol ?? "moon.stars.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.teal)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: SukunSpace.md) {
+                    prayerSummaryLead(status: status)
+                    Spacer(minLength: SukunSpace.sm)
+                    prayerSummaryActions(status: status)
+                }
 
-                if let next = status.nextPrayer, let until = status.timeUntilNextPrayer {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(ContentText.prayerName(next.prayer)) · \(SettingsFormatters.prayerClock(next.effectiveTime, preferences: coordinator.preferences.prayer))")
-                            .font(SukunType.sectionTitle)
-                        Text(loc.f("popover.inCountdown", SettingsFormatters.prayerCountdown(until), fallback: "in \(SettingsFormatters.prayerCountdown(until))"))
-                            .font(SukunType.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text(coordinator.prayer.statusMessage ?? loc.t("common.noScheduleCached", fallback: "No schedule cached yet."))
-                        .font(SukunType.callout)
+                VStack(alignment: .leading, spacing: SukunSpace.sm) {
+                    prayerSummaryLead(status: status)
+                    prayerSummaryActions(status: status)
+                }
+            }
+        }
+    }
+
+    private func prayerSummaryLead(status: PrayerStatusSnapshot) -> some View {
+        HStack(alignment: .center, spacing: SukunSpace.md) {
+            Image(systemName: status.nextPrayer?.prayer.sfSymbol ?? "moon.stars.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.teal)
+
+            if let next = status.nextPrayer, let until = status.timeUntilNextPrayer {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(ContentText.prayerName(next.prayer)) · \(SettingsFormatters.prayerClock(next.effectiveTime, preferences: coordinator.preferences.prayer))")
+                        .font(SukunType.sectionTitle)
+                    Text(loc.f("popover.inCountdown", SettingsFormatters.prayerCountdown(until), fallback: "in \(SettingsFormatters.prayerCountdown(until))"))
+                        .font(SukunType.caption)
                         .foregroundStyle(.secondary)
                 }
+            } else {
+                Text(coordinator.prayer.statusMessage ?? loc.t("common.noScheduleCached", fallback: "No schedule cached yet."))
+                    .font(SukunType.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
 
-                Spacer()
-
-                if let current = status.currentWindow,
-                   !status.completedPrayersToday.contains(current.prayer) {
-                    Button("\(loc.t("common.mark", fallback: "Mark")) \(ContentText.prayerName(current.prayer))") {
-                        coordinator.markPrayerCompleted(current.prayer)
-                    }
-                    .font(SukunType.bodyMedium)
-                    .buttonStyle(.borderedProminent)
-                    .tint(.teal)
+    private func prayerSummaryActions(status: PrayerStatusSnapshot) -> some View {
+        HStack(spacing: SukunSpace.sm) {
+            if let current = status.currentWindow,
+               !status.completedPrayersToday.contains(current.prayer) {
+                Button("\(loc.t("common.mark", fallback: "Mark")) \(ContentText.prayerName(current.prayer))") {
+                    coordinator.markPrayerCompleted(current.prayer)
                 }
+                .font(SukunType.bodyMedium)
+                .buttonStyle(.borderedProminent)
+                .tint(.teal)
+                .fixedSize(horizontal: true, vertical: false)
+            }
 
-                if let onOpenSection {
-                    Button(loc.t("nav.prayerFirst", fallback: "Prayer First")) {
-                        onOpenSection(.prayer)
-                    }
-                    .font(SukunType.bodyMedium)
-                    .buttonStyle(.bordered)
+            if let onOpenSection {
+                Button(loc.t("nav.prayerFirst", fallback: "Prayer First")) {
+                    onOpenSection(.prayer)
                 }
+                .font(SukunType.bodyMedium)
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
     }

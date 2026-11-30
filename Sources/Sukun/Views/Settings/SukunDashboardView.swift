@@ -65,7 +65,10 @@ struct SukunDashboardView: View {
 
                     Spacer(minLength: 4)
 
-                    if section == .about && coordinator.updates.availableUpdate != nil {
+                    if section == .calendars && coordinator.integrations.needsCalendarAttention(preferences: coordinator.preferences) {
+                        SukunStatusDot(color: .blue, size: 7, pulse: false)
+                            .help(coordinator.localization.t("calendarBanner.sidebarHint", fallback: "Apple Calendar permission needed"))
+                    } else if section == .about && coordinator.updates.availableUpdate != nil {
                         SukunStatusDot(color: .orange, size: 7, pulse: false)
                     }
                 }

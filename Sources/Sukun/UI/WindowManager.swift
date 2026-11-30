@@ -73,6 +73,8 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private unowned let coordinator: AppCoordinator
 
     private var statusItem: NSStatusItem!
+    private var statusIconCache: [StatusIconStyle: NSImage] = [:]
+    private var currentStatusIconStyle: StatusIconStyle?
     private var popover: NSPopover!
     private var popoverHostingController: NSHostingController<SettingsView>!
     private var popoverGlobalMouseMonitor: Any?
@@ -106,7 +108,8 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = "SukunStatusItem"
         if let button = statusItem.button {
-            button.image = statusSymbolImage(named: "figure.walk")
+            currentStatusIconStyle = .active
+            button.image = statusIconImage(for: .active)
             button.imagePosition = .imageOnly
             button.imageScaling = .scaleProportionallyDown
             button.action = #selector(togglePopover)
@@ -207,6 +210,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         window.center()
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.contentView?.userInterfaceLayoutDirection = coordinator.localization.isRightToLeft ? .rightToLeft : .leftToRight
         onboardingWindow = window
 
         NSApp.setActivationPolicy(.regular)
@@ -350,26 +354,55 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     // MARK: - Status Bar Telemetry Display
 
+    private enum StatusIconStyle: Hashable {
+        case active
+        case breakReady
+        case paused
+        case away
+        case offDuty
+
+        var symbolName: String {
+            switch self {
+            case .active, .paused:
+                return "figure.walk"
+            case .breakReady:
+                return "figure.cooldown"
+            case .away:
+                return "figure.walk.arrival"
+            case .offDuty:
+                return "figure.stand"
+            }
+        }
+
+        var baseAlpha: CGFloat {
+            switch self {
+            case .active, .breakReady:
+                return 1.0
+            case .paused:
+                return 0.68
+            case .away:
+                return 0.65
+            case .offDuty:
+                return 0.48
+            }
+        }
+
+        var hasBadge: Bool {
+            self == .paused || self == .breakReady
+        }
+    }
+
     func updateStatusButton(
         mode: ActivityMode,
         secondsUntilStretch: TimeInterval,
         prayerStatus: PrayerStatusSnapshot
     ) {
         guard let button = statusItem?.button else { return }
-        let symbolName: String
-        switch mode {
-        case .deferredInMeeting:
-            symbolName = "video.fill"
-        case .away:
-            symbolName = "figure.walk.arrival"
-        case .offDuty:
-            symbolName = "figure.stand"
-        case .nudgePending, .waitingForTypingLull, .inBreak:
-            symbolName = "figure.cooldown"
-        case .working:
-            symbolName = "figure.walk"
+        let style = statusIconStyle(for: mode)
+        if style != currentStatusIconStyle {
+            currentStatusIconStyle = style
+            button.image = statusIconImage(for: style)
         }
-        button.image = statusSymbolImage(named: symbolName)
         let mins = max(0, Int(secondsUntilStretch / 60))
         let updateSuffix: String
         if let update = coordinator.updates.availableUpdate {
@@ -388,11 +421,110 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         }
     }
 
-    private func statusSymbolImage(named symbolName: String) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Sukun")?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
+    private func statusIconStyle(for mode: ActivityMode) -> StatusIconStyle {
+        switch mode {
+        case .working:
+            return .active
+        case .nudgePending, .waitingForTypingLull, .inBreak:
+            return .breakReady
+        case .deferredInMeeting, .offDuty(.pausedByUser):
+            return .paused
+        case .away:
+            return .away
+        case .offDuty:
+            return .offDuty
+        }
+    }
+
+    private func statusIconImage(for style: StatusIconStyle) -> NSImage? {
+        if let cached = statusIconCache[style] {
+            return cached
+        }
+
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        guard let baseSymbol = NSImage(systemSymbolName: style.symbolName, accessibilityDescription: "Sukun")?
+            .withSymbolConfiguration(symbolConfig) else {
+            return nil
+        }
+
+        let canvasSize = NSSize(width: 18, height: 18)
+        let image = NSImage(size: canvasSize, flipped: false) { rect in
+            let maxDimension: CGFloat = 16.0
+            let scale = min(1.0, maxDimension / max(baseSymbol.size.width, baseSymbol.size.height, 1.0))
+            let drawSize = NSSize(width: baseSymbol.size.width * scale, height: baseSymbol.size.height * scale)
+            let xOffset: CGFloat = style.hasBadge ? -2.0 : 0.0
+            let drawRect = NSRect(
+                x: ((rect.width - drawSize.width) / 2.0 + xOffset).rounded(),
+                y: ((rect.height - drawSize.height) / 2.0).rounded(),
+                width: drawSize.width,
+                height: drawSize.height
+            )
+
+            baseSymbol.draw(
+                in: drawRect,
+                from: .zero,
+                operation: .sourceOver,
+                fraction: style.baseAlpha
+            )
+
+            guard let cgContext = NSGraphicsContext.current?.cgContext else {
+                return true
+            }
+
+            switch style {
+            case .paused:
+                let barWidth: CGFloat = 2.0
+                let barHeight: CGFloat = 6.0
+                let barGap: CGFloat = 2.0
+                let totalWidth = barWidth * 2 + barGap
+                let badgeX: CGFloat = 11.0
+                let badgeY: CGFloat = 2.0
+
+                // Clear a crisp halo so the pause bars never collide with the base figure.
+                cgContext.saveGState()
+                cgContext.setBlendMode(.clear)
+                let knockout = NSRect(
+                    x: badgeX - 1.0,
+                    y: badgeY - 1.0,
+                    width: totalWidth + 2.0,
+                    height: barHeight + 2.0
+                )
+                NSBezierPath(roundedRect: knockout, xRadius: 1.5, yRadius: 1.5).fill()
+                cgContext.restoreGState()
+
+                NSColor.black.setFill()
+                let leftBar = NSRect(x: badgeX, y: badgeY, width: barWidth, height: barHeight)
+                let rightBar = NSRect(x: badgeX + barWidth + barGap, y: badgeY, width: barWidth, height: barHeight)
+                NSBezierPath(roundedRect: leftBar, xRadius: 0.5, yRadius: 0.5).fill()
+                NSBezierPath(roundedRect: rightBar, xRadius: 0.5, yRadius: 0.5).fill()
+
+            case .breakReady:
+                let dotSize: CGFloat = 4.0
+                let dotX: CGFloat = 13.0
+                let dotY: CGFloat = 2.0
+
+                cgContext.saveGState()
+                cgContext.setBlendMode(.clear)
+                let knockout = NSRect(
+                    x: dotX - 1.0,
+                    y: dotY - 1.0,
+                    width: dotSize + 2.0,
+                    height: dotSize + 2.0
+                )
+                NSBezierPath(ovalIn: knockout).fill()
+                cgContext.restoreGState()
+
+                NSColor.black.setFill()
+                NSBezierPath(ovalIn: NSRect(x: dotX, y: dotY, width: dotSize, height: dotSize)).fill()
+
+            case .active, .away, .offDuty:
+                break
+            }
+
+            return true
+        }
+        image.isTemplate = true
+        statusIconCache[style] = image
         return image
     }
 
@@ -424,7 +556,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         )
         .environment(\.layoutDirection, coordinator.localization.layoutDirection)
 
-        nudgePanel = makeFloatingPanel(rootView: view, width: 376, minHeight: 168, bottomAnchorY: nil)
+        nudgePanel = makeFloatingPanel(rootView: view, width: 380, minHeight: 168, bottomAnchorY: nil)
     }
 
     func dismissNudgeHUD() {
@@ -455,7 +587,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         .environment(\.layoutDirection, coordinator.localization.layoutDirection)
 
         let stackedBottomY = nudgePanel.map { $0.frame.maxY + 12 }
-        prayerNudgePanel = makeFloatingPanel(rootView: view, width: 384, minHeight: 176, bottomAnchorY: stackedBottomY)
+        prayerNudgePanel = makeFloatingPanel(rootView: view, width: 392, minHeight: 176, bottomAnchorY: stackedBottomY)
     }
 
     func dismissPrayerHUD() {

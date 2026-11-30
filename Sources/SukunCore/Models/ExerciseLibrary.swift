@@ -300,6 +300,7 @@ public enum ExerciseLibrary {
         recentRegions: [BodyRegion],
         continuousSittingMinutes: Int,
         preferSeated: Bool = false,
+        preferStanding: Bool = false,
         preferredRegions: [BodyRegion] = [],
         avoidedIDs: Set<String> = [],
         maxDurationSeconds: Int? = nil
@@ -319,9 +320,13 @@ public enum ExerciseLibrary {
             if let maxDurationSeconds, exercise.durationSeconds > maxDurationSeconds { return false }
             return true
         }
-        let pool = candidates.isEmpty
+        let basePool = candidates.isEmpty
             ? exercises.filter { $0.breakKind == .microStretch && (!preferSeated || !$0.requiresStanding) }
             : candidates
+        let standingPool = (preferStanding && !preferSeated)
+            ? basePool.filter { $0.requiresStanding }
+            : []
+        let pool = standingPool.isEmpty ? basePool : standingPool
         let safePool = pool.isEmpty ? exercises.filter { $0.breakKind == .microStretch } : pool
 
         let recentRegionTail = recentRegions.suffix(3)

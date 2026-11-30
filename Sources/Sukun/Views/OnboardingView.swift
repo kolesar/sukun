@@ -137,7 +137,7 @@ struct OnboardingView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 195)
+                    .frame(minWidth: 185, maxWidth: 225)
                 }
             }
 
@@ -256,10 +256,23 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack {
-                    if coordinator.preferences.useAppleCalendar {
+                    if coordinator.integrations.isAppleCalendarAuthorized(preferences: coordinator.preferences) {
                         Label(coordinator.integrations.appleCalendarStatusText, systemImage: "checkmark.circle.fill")
                             .font(SukunType.callout)
                             .foregroundStyle(.green)
+                    } else if coordinator.integrations.appleCalendarNeedsSystemSettings {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(coordinator.integrations.appleCalendarStatusText, systemImage: "exclamationmark.triangle.fill")
+                                .font(SukunType.caption)
+                                .foregroundStyle(.orange)
+                            Button {
+                                coordinator.integrations.openCalendarPrivacySettings()
+                            } label: {
+                                Label("Open Privacy Settings…", systemImage: "gearshape")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.orange)
+                        }
                     } else {
                         Button {
                             isRequestingCalendar = true
@@ -277,6 +290,7 @@ struct OnboardingView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.blue)
+                        .disabled(isRequestingCalendar)
                     }
                 }
             }

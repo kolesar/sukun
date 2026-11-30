@@ -23,12 +23,13 @@ struct CalendarsTabView: View {
             Toggle(loc.t("calendars.hardware", fallback: "Detect mic, camera & full-screen presentations"), isOn: coordinator.binding(\.detectHardwareCalls))
                 .font(SukunType.body)
 
-            HStack(spacing: 8) {
+            SukunFlowLayout(spacing: 8, lineSpacing: 8) {
                 SignalChip(label: "Mic", active: coordinator.latestSnapshot.isMicrophoneActive)
                 SignalChip(label: "Cam", active: coordinator.latestSnapshot.isCameraActive)
                 SignalChip(label: "Teams", active: coordinator.latestSnapshot.isTeamsRunning)
                 SignalChip(label: "Focus", active: coordinator.latestSnapshot.isFocusModeActive)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Toggle("Respect macOS Focus / Do Not Disturb", isOn: coordinator.binding(\.detectFocusMode))
                 .font(SukunType.body)
@@ -70,6 +71,23 @@ struct CalendarsTabView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if coordinator.preferences.useAppleCalendar {
+                if coordinator.integrations.appleCalendarCanRequestAccess {
+                    Button(loc.t("calendarBanner.allowAction", fallback: "Allow Calendar Access")) {
+                        Task { await coordinator.requestCalendarAccessAndRefresh() }
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.blue)
+                } else if coordinator.integrations.appleCalendarNeedsSystemSettings {
+                    Button(loc.t("calendarBanner.settingsAction", fallback: "Open Privacy Settings…")) {
+                        coordinator.integrations.openCalendarPrivacySettings()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+                }
+            }
+
             if let nextEvent = coordinator.integrations.nextUpcomingEvent {
                 Label(
                     "Next: \(nextEvent.title) (\(SettingsFormatters.relativeDate(nextEvent.startDate)))",
@@ -80,17 +98,32 @@ struct CalendarsTabView: View {
                 .lineLimit(1)
             }
 
-            HStack {
-                Text("Reads Google, Exchange, and iCloud calendars synced in macOS Internet Accounts — no OAuth tokens needed.")
-                    .font(SukunType.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button("Internet Accounts…") {
-                    coordinator.integrations.openSystemInternetAccounts()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: SukunSpace.md) {
+                    Text("Reads Google, Exchange, and iCloud calendars synced in macOS Internet Accounts — no OAuth tokens needed.")
+                        .font(SukunType.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: SukunSpace.sm)
+                    Button("Internet Accounts…") {
+                        coordinator.integrations.openSystemInternetAccounts()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .font(SukunType.captionMedium)
-                .buttonStyle(.bordered)
+
+                VStack(alignment: .leading, spacing: SukunSpace.sm) {
+                    Text("Reads Google, Exchange, and iCloud calendars synced in macOS Internet Accounts — no OAuth tokens needed.")
+                        .font(SukunType.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Internet Accounts…") {
+                        coordinator.integrations.openSystemInternetAccounts()
+                    }
+                    .font(SukunType.captionMedium)
+                    .buttonStyle(.bordered)
+                }
             }
         }
     }

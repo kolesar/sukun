@@ -45,12 +45,11 @@ struct PrayerFirstTabView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: SukunSpace.sm) {
+            SukunFlowLayout(spacing: SukunSpace.sm, lineSpacing: SukunSpace.sm) {
                 Button(loc.t("prayerPreset.bosnianJamaat", fallback: "Jamaat Preset (Dhuhr 13:30/12:30, Fajr -30m)")) {
                     coordinator.updatePreferences { $0.prayer.applyPreset(.bosnianJamaat) }
                 }
                 .font(SukunType.captionMedium)
-                .lineLimit(1)
                 .buttonStyle(.bordered)
                 .help("Sets Dhuhr to 13:30 summer / 12:30 winter (clamped to Takvim) and Fajr to 30 min before sunrise")
 
@@ -58,10 +57,7 @@ struct PrayerFirstTabView: View {
                     coordinator.updatePreferences { $0.prayer.applyPreset(.standardOfficial) }
                 }
                 .font(SukunType.captionMedium)
-                .lineLimit(1)
                 .buttonStyle(.bordered)
-
-                Spacer(minLength: 4)
 
                 Button {
                     Task { await coordinator.refreshPrayerScheduleNow() }
@@ -69,13 +65,14 @@ struct PrayerFirstTabView: View {
                     if coordinator.prayer.isRefreshingSchedule {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12))
+                        Label(loc.t("prayerPage.refreshTimes", fallback: "Refresh times"), systemImage: "arrow.clockwise")
+                            .font(SukunType.captionMedium)
                     }
                 }
                 .buttonStyle(.bordered)
                 .help(loc.t("prayerPage.refreshTimes", fallback: "Refresh prayer times now"))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if let statusMsg = coordinator.prayer.statusMessage {
                 Text(statusMsg)
@@ -205,7 +202,7 @@ struct PrayerFirstTabView: View {
             if coordinator.prayer.isLoadingVaktijaEULocations {
                 ProgressView().controlSize(.small)
             } else {
-                Text("\(coordinator.prayer.vaktijaEULocations.count) cities")
+                Text("\(coordinator.prayer.vaktijaEULocations.count)")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .fixedSize()
@@ -333,9 +330,9 @@ struct PrayerFirstTabView: View {
                             .foregroundStyle(isCompleted ? .secondary : .primary)
 
                         if isCurrent {
-                            SukunBadge(text: "ACTIVE", tint: .teal)
+                            SukunBadge(text: loc.t("prayerPage.badgeActive", fallback: "ACTIVE"), tint: .teal)
                         } else if isNext {
-                            SukunBadge(text: "NEXT", tint: .orange)
+                            SukunBadge(text: loc.t("prayerPage.badgeNext", fallback: "NEXT"), tint: .orange)
                         }
 
                         Spacer()
@@ -404,7 +401,7 @@ struct PrayerFirstTabView: View {
 
             if coordinator.preferences.prayer.smartAdaptiveNotifications {
                 Toggle(
-                    "Quiet banner in meetings until window closes soon",
+                    loc.t("prayerPage.adaptiveSub", fallback: "Wait for an input lull, and stay quiet mid-call."),
                     isOn: coordinator.binding(\.prayer.quietDuringMeetingsUntilUrgent)
                 )
                 .font(SukunType.body)
@@ -579,6 +576,8 @@ private struct CustomPrayerRulesSection: View {
     @Bindable var coordinator: AppCoordinator
     @Binding var selectedCustomPrayer: PrayerName
 
+    private var loc: LocalizationController { coordinator.localization }
+
     private var currentRule: PrayerCustomRule {
         coordinator.preferences.prayer.customRule(for: selectedCustomPrayer)
     }
@@ -595,16 +594,18 @@ private struct CustomPrayerRulesSection: View {
             : PrayerRuleMode.allCases.filter { $0 != .beforeSunrise }
 
         SukunCard {
-            SukunEyebrow(text: "CUSTOM PER-PRAYER SCHEDULING")
+            SukunEyebrow(text: loc.t("prayerPage.customTitle", fallback: "CUSTOM PER-PRAYER TIMES"))
 
-            Picker("Prayer", selection: $selectedCustomPrayer) {
-                ForEach(PrayerName.obligatoryPrayers) { prayer in
-                    Text(ContentText.prayerName(prayer)).tag(prayer)
-                }
+            SukunSegmentedControl(
+                options: PrayerName.obligatoryPrayers,
+                selection: $selectedCustomPrayer,
+                fullWidth: true,
+                accessibilityLabel: loc.t("prayerPage.customPrayer", fallback: "Prayer")
+            ) { prayer in
+                loc.t("prayer.\(prayer.rawValue)", fallback: prayer.displayName)
             }
-            .pickerStyle(.segmented)
 
-            Picker("Rule", selection: Binding(
+            Picker(loc.t("prayerPage.customRule", fallback: "Rule"), selection: Binding(
                 get: { currentRule.mode },
                 set: { newMode in
                     var updated = currentRule
@@ -625,18 +626,19 @@ private struct CustomPrayerRulesSection: View {
 
             switch currentRule.mode {
             case .standard:
-                Text("Uses official Takvim / astronomical start time automatically.")
+                Text(loc.t("prayerPage.customStandardNote", fallback: "Uses official Takvim / astronomical start time automatically."))
                     .font(SukunType.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
             case .seasonalFixed:
                 seasonalClockRow(
-                    title: "\(coordinator.localization.t("prayerRule.summer", fallback: "Summer")) (DST)",
+                    title: loc.t("prayerPage.customSummer", fallback: "Summer (DST)"),
                     hour: Binding(get: { currentRule.summerHour }, set: { h in updateRule { $0.summerHour = h } }),
                     minute: Binding(get: { currentRule.summerMinute }, set: { m in updateRule { $0.summerMinute = m } })
                 )
                 seasonalClockRow(
-                    title: "\(coordinator.localization.t("prayerRule.winter", fallback: "Winter")) (Standard)",
+                    title: loc.t("prayerPage.customWinter", fallback: "Winter (standard)"),
                     hour: Binding(get: { currentRule.winterHour }, set: { h in updateRule { $0.winterHour = h } }),
                     minute: Binding(get: { currentRule.winterMinute }, set: { m in updateRule { $0.winterMinute = m } })
                 )
@@ -647,7 +649,7 @@ private struct CustomPrayerRulesSection: View {
                         .font(SukunType.body)
                     Spacer()
                     Stepper(
-                        "\(currentRule.minutesBeforeSunrise) min",
+                        loc.f("prayerPage.minutesShort", currentRule.minutesBeforeSunrise, fallback: "\(currentRule.minutesBeforeSunrise) min"),
                         value: Binding(get: { currentRule.minutesBeforeSunrise }, set: { m in updateRule { $0.minutesBeforeSunrise = m } }),
                         in: 10...90,
                         step: 5
@@ -671,7 +673,7 @@ private struct CustomPrayerRulesSection: View {
             }
 
             if currentRule.mode != .standard {
-                Toggle("Never earlier than official Takvim start", isOn: Binding(
+                Toggle(loc.t("prayerPage.customClamp", fallback: "Never earlier than the official start"), isOn: Binding(
                     get: { currentRule.clampToEarliestValid },
                     set: { c in updateRule { $0.clampToEarliestValid = c } }
                 ))

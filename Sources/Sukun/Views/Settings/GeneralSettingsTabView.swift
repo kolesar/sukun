@@ -61,29 +61,29 @@ struct GeneralSettingsTabView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 210)
+                .frame(minWidth: 190, maxWidth: 230)
             }
 
             SukunDivider()
 
             SukunSettingRow(
-                title: loc.t("general.theme", fallback: "Appearance")
+                title: loc.t("general.theme", fallback: "Appearance"),
+                subtitle: loc.t("general.themeSub", fallback: "Follows macOS Light or Dark appearance automatically unless overridden.")
             ) {
-                Picker("", selection: coordinator.binding(\.appTheme)) {
-                    ForEach(AppTheme.allCases) { theme in
-                        Text(ContentText.appTheme(theme)).tag(theme)
-                    }
+                SukunSegmentedControl(
+                    options: Array(AppTheme.allCases),
+                    selection: coordinator.binding(\.appTheme),
+                    accessibilityLabel: loc.t("general.theme", fallback: "Appearance")
+                ) { theme in
+                    loc.t(theme.localizationKey, fallback: theme.displayName)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 240)
             }
 
             SukunDivider()
 
             SukunSettingRow(
                 title: loc.t("general.shortcut", fallback: "Global shortcut"),
-                subtitle: "Start or close a stretch break from any application."
+                subtitle: loc.t("general.globalShortcutSub", fallback: "Start a calm stretch break or dismiss an active overlay from any app.")
             ) {
                 HStack(spacing: SukunSpace.sm) {
                     SukunKeyCap(label: "⌃⌥B")
@@ -126,8 +126,8 @@ struct GeneralSettingsTabView: View {
             }
 
             SukunSettingRow(
-                title: "Minimum stretch hold",
-                subtitle: "Baseline duration before a stretch session marks complete."
+                title: loc.t("general.minHold", fallback: "Minimum stretch hold"),
+                subtitle: loc.t("general.minHoldSub", fallback: "Baseline duration before a stretch session marks complete.")
             ) {
                 Stepper(
                     loc.f("general.secondsValue", coordinator.preferences.minHoldSeconds, fallback: "\(coordinator.preferences.minHoldSeconds) s"),
@@ -181,52 +181,53 @@ struct GeneralSettingsTabView: View {
 
             SukunDivider()
 
-            HStack {
-                Text(loc.t("general.workWindow", fallback: "Work window"))
-                    .font(SukunType.bodyMedium)
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { coordinator.preferences.startHour },
-                    set: { val in
-                        coordinator.updatePreferences { prefs in
-                            prefs.startHour = val
-                            if prefs.endHour <= val {
-                                prefs.endHour = min(23, val + 1)
+            SukunSettingRow(
+                title: loc.t("general.workWindow", fallback: "Work window")
+            ) {
+                HStack(spacing: SukunSpace.xs) {
+                    Picker("", selection: Binding(
+                        get: { coordinator.preferences.startHour },
+                        set: { val in
+                            coordinator.updatePreferences { prefs in
+                                prefs.startHour = val
+                                if prefs.endHour <= val {
+                                    prefs.endHour = min(23, val + 1)
+                                }
                             }
                         }
-                    }
-                )) {
-                    ForEach(5..<22, id: \.self) { h in
-                        Text(String(format: "%02d:00", h)).tag(h)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 84)
-
-                Text(loc.t("general.to", fallback: "to"))
-                    .font(SukunType.caption)
-                    .foregroundStyle(.secondary)
-
-                Picker("", selection: Binding(
-                    get: { coordinator.preferences.endHour },
-                    set: { val in
-                        coordinator.updatePreferences { prefs in
-                            prefs.endHour = val
-                            if prefs.startHour >= val {
-                                prefs.startHour = max(5, val - 1)
-                            }
+                    )) {
+                        ForEach(5..<22, id: \.self) { h in
+                            Text(String(format: "%02d:00", h)).tag(h)
                         }
                     }
-                )) {
-                    ForEach(6..<24, id: \.self) { h in
-                        Text(String(format: "%02d:00", h)).tag(h)
+                    .labelsHidden()
+                    .frame(width: 84)
+
+                    Text(loc.t("general.to", fallback: "to"))
+                        .font(SukunType.caption)
+                        .foregroundStyle(.secondary)
+
+                    Picker("", selection: Binding(
+                        get: { coordinator.preferences.endHour },
+                        set: { val in
+                            coordinator.updatePreferences { prefs in
+                                prefs.endHour = val
+                                if prefs.startHour >= val {
+                                    prefs.startHour = max(5, val - 1)
+                                }
+                            }
+                        }
+                    )) {
+                        ForEach(6..<24, id: \.self) { h in
+                            Text(String(format: "%02d:00", h)).tag(h)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 84)
                 }
-                .labelsHidden()
-                .frame(width: 84)
             }
 
-            Text("Sukun automatically waits until your first keyboard or mouse activity before starting the workday clock.")
+            Text(loc.t("general.workWindowAutoNote", fallback: "Sukun automatically waits until your first keyboard or mouse activity before starting the workday clock."))
                 .font(SukunType.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -253,7 +254,7 @@ struct GeneralSettingsTabView: View {
 
             SukunDivider()
 
-            HStack(spacing: SukunSpace.sm) {
+            SukunFlowLayout(spacing: SukunSpace.sm, lineSpacing: SukunSpace.sm) {
                 if let onReplayOnboarding {
                     Button(loc.t("general.replay", fallback: "Replay the welcome tour")) {
                         onReplayOnboarding()
@@ -261,8 +262,6 @@ struct GeneralSettingsTabView: View {
                     .font(SukunType.captionMedium)
                     .buttonStyle(.bordered)
                 }
-
-                Spacer()
 
                 Button(loc.t("general.resetToday", fallback: "Reset today")) {
                     showResetTodayConfirm = true
@@ -276,6 +275,7 @@ struct GeneralSettingsTabView: View {
                 .font(SukunType.captionMedium)
                 .buttonStyle(.bordered)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

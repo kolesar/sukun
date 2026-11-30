@@ -19,6 +19,8 @@ final class AppCoordinator {
     var currentWorkContext: WorkContextSnapshot = WorkContextSnapshot(category: .other, appName: nil, bundleID: nil)
     var adaptationInsight: String?
     var learnedProfile: AdaptationProfile = AdaptationProfile()
+    var workRhythm7d: WorkRhythmSummary = .empty
+    var currentAdaptiveGuidance: AdaptiveBreakGuidance = AdaptiveBreakGuidance()
     var coachChatReply: String?
     var coachMessages: [CoachChatMessage] = []
     var isAskingCoach: Bool = false
@@ -190,10 +192,13 @@ final class AppCoordinator {
             guard let self else { return }
             while !Task.isCancelled {
                 await self.integrations.refreshNow(preferences: self.preferences, coachService: self.coachService)
+                self.syncCalendarDigestToEngine()
                 await self.prayer.refreshScheduleIfNeeded(preferences: self.preferences.prayer)
                 try? await Task.sleep(for: .seconds(30))
             }
         }
+
+        refreshWorkRhythm()
 
         Task { [weak self] in
             guard let self else { return }
@@ -633,14 +638,39 @@ final class AppCoordinator {
 
     func requestCalendarAccessAndRefresh() async {
         await integrations.requestCalendarAccessAndRefresh(preferences: preferences, coachService: coachService)
+        syncCalendarDigestToEngine()
     }
 
     func refreshIntegrationsNow() async {
         await integrations.refreshNow(preferences: preferences, coachService: coachService)
+        syncCalendarDigestToEngine()
     }
 
     func signInMicrosoft365() async {
         await integrations.signInMicrosoft365(preferences: preferences, coachService: coachService)
+        syncCalendarDigestToEngine()
+    }
+
+    /// Returns live 7-day or 30-day rhythm & meeting analytics incorporating today's in-progress `stats`.
+    func workRhythm(days: Int, referenceDate: Date = Date()) -> WorkRhythmSummary {
+        var liveHistory = history
+        liveHistory.upsert(stats: stats, completedPrayers: prayer.status.completedPrayersToday)
+        return WorkRhythmAnalyzer.analyze(
+            history: liveHistory,
+            adaptationProfile: learnedProfile,
+            windowDays: days,
+            endingAt: referenceDate
+        )
+    }
+
+    private func refreshWorkRhythm() {
+        workRhythm7d = workRhythm(days: 7)
+    }
+
+    private func syncCalendarDigestToEngine() {
+        engine.applyCalendarMeetingDigest(integrations.todayMeetingDigest)
+        syncEngineState()
+        refreshWorkRhythm()
     }
 
     func checkForUpdatesNow() async {
@@ -749,16 +779,20 @@ final class AppCoordinator {
         }
 
         let scheduleEval = integrations.evaluateScheduleInsight(at: now)
-        let hour = Calendar.current.component(.hour, from: now)
         let workCategory: WorkAppCategory = preferences.useFrontmostAppContext ? currentWorkContext.category : .other
-        let activeLoad = scheduleEval.insight.activeMeetingLoad ?? scheduleEval.insight.upcomingMaxLoad
-        let adaptiveMult = preferences.adaptToBehavior
-            ? engine.adaptationProfile.contextualIntervalMultiplier(
-                forHour: hour,
-                workCategory: workCategory,
-                eventLoad: activeLoad
-            )
-            : 1.0
+        let sittingMins = Int(engine.stats.continuousSittingSeconds / 60)
+        let recentMeetingMins = engine.recentCompletedMeetingMinutes(at: now)
+        let guidance = AdaptiveBreakPolicy.evaluate(
+            at: now,
+            workCategory: workCategory,
+            scheduleInsight: scheduleEval.insight,
+            adaptationProfile: engine.adaptationProfile,
+            rhythmSummary: workRhythm7d,
+            continuousSittingMinutes: sittingMins,
+            recentMeetingMinutes: recentMeetingMins
+        )
+        currentAdaptiveGuidance = guidance
+        let adaptiveMult = preferences.adaptToBehavior ? guidance.pacingMultiplier : 1.0
 
         let sinceAppSwitch = lastAppSwitchDate.map { max(0, now.timeIntervalSince($0)) }
 
@@ -780,7 +814,8 @@ final class AppCoordinator {
             frontmostAppName: preferences.useFrontmostAppContext ? currentWorkContext.appName : nil,
             scheduleInsight: scheduleEval.insight,
             adaptiveIntervalMultiplier: adaptiveMult,
-            secondsSinceAppSwitch: sinceAppSwitch
+            secondsSinceAppSwitch: sinceAppSwitch,
+            isInPeakFocusWindow: preferences.adaptToBehavior && guidance.isPeakFocusProtectionActive
         )
 
         latestSnapshot = snapshot
@@ -814,6 +849,7 @@ final class AppCoordinator {
 
         if Int(now.timeIntervalSince1970) % 30 == 0 {
             persistCurrentProgress()
+            refreshWorkRhythm()
         }
 
         if prayer.shouldDeferStretch(at: now, preferences: preferences.prayer) {
@@ -937,6 +973,7 @@ final class AppCoordinator {
     }
 
     private func makeCoachContext(kind: BreakKind, reason: String) -> BreakCoachContext {
+        let now = Date()
         let workCategory: WorkAppCategory = preferences.useFrontmostAppContext ? currentWorkContext.category : .other
         let appName: String? = preferences.useFrontmostAppContext ? currentWorkContext.appName : nil
         return BreakCoachContext(
@@ -948,7 +985,9 @@ final class AppCoordinator {
             frontmostAppName: appName,
             scheduleInsight: integrations.scheduleInsight,
             adaptationProfile: preferences.adaptToBehavior ? engine.adaptationProfile : AdaptationProfile(),
-            now: Date()
+            recentMeetingMinutes: engine.recentCompletedMeetingMinutes(at: now),
+            rhythmSummary: workRhythm7d,
+            now: now
         )
     }
 
@@ -970,6 +1009,22 @@ final class AppCoordinator {
         let modeDesc = currentWorkContext.appName.map { "\($0) (\(currentWorkContext.category.displayName))" } ?? currentWorkContext.category.displayName
         let adapted = adaptationInsight ?? "Still learning your daily rhythm"
         let activeDays7 = history.activeMovementDays(inLast: 7)
-        return "Active: \(activeHours)h, Current sitting bout: \(sitMins)m, Stretches: \(stats.stretchesCompleted), Eye resets: \(stats.eyeResetsCompleted), Away breaks: \(stats.naturalBreaksCredited), Active days (last 7d): \(activeDays7)/7, Mode: \(modeDesc). \(adapted)."
+        let rhythm = workRhythm(days: 7)
+
+        var extras: [String] = []
+        if stats.effectiveMeetingCount > 0 || rhythm.totalMeetings > 0 {
+            let avgMeetings = String(format: "%.1f", rhythm.averageMeetingsPerWorkDay)
+            let heaviest = rhythm.heaviestMeetingPeriod.map { ", heaviest in \($0.displayName.lowercased())" } ?? ""
+            extras.append("Meetings today: \(stats.effectiveMeetingCount) (\(stats.effectiveMeetingMinutes)m), 7d avg: \(avgMeetings)/day\(heaviest)")
+        }
+        if let peak = rhythm.peakFocusWindow {
+            extras.append("Peak focus window: \(peak.formattedRange)")
+        }
+        if !currentAdaptiveGuidance.activePlanBadges.isEmpty {
+            extras.append("Adaptive plan: \(currentAdaptiveGuidance.activePlanBadges.prefix(2).joined(separator: ", "))")
+        }
+        let extraSuffix = extras.isEmpty ? "" : " " + extras.joined(separator: ". ") + "."
+
+        return "Active: \(activeHours)h, Current sitting bout: \(sitMins)m, Stretches: \(stats.stretchesCompleted), Eye resets: \(stats.eyeResetsCompleted), Away breaks: \(stats.naturalBreaksCredited), Active days (last 7d): \(activeDays7)/7, Mode: \(modeDesc). \(adapted).\(extraSuffix)"
     }
 }

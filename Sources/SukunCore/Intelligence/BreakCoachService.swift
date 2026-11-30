@@ -51,6 +51,8 @@ public struct BreakCoachContext: Sendable {
     public let frontmostAppName: String?
     public let scheduleInsight: ScheduleInsight
     public let adaptationProfile: AdaptationProfile
+    public let recentMeetingMinutes: Int
+    public let rhythmSummary: WorkRhythmSummary?
     public let now: Date
 
     public init(
@@ -62,6 +64,8 @@ public struct BreakCoachContext: Sendable {
         frontmostAppName: String? = nil,
         scheduleInsight: ScheduleInsight = .empty,
         adaptationProfile: AdaptationProfile = AdaptationProfile(),
+        recentMeetingMinutes: Int = 0,
+        rhythmSummary: WorkRhythmSummary? = nil,
         now: Date = Date()
     ) {
         self.kind = kind
@@ -72,6 +76,8 @@ public struct BreakCoachContext: Sendable {
         self.frontmostAppName = frontmostAppName
         self.scheduleInsight = scheduleInsight
         self.adaptationProfile = adaptationProfile
+        self.recentMeetingMinutes = recentMeetingMinutes
+        self.rhythmSummary = rhythmSummary
         self.now = now
     }
 }
@@ -392,9 +398,19 @@ public final class BreakCoachService {
             excludedIDs.append(excludingExerciseID)
         }
 
+        let guidance = AdaptiveBreakPolicy.evaluate(
+            at: context.now,
+            workCategory: context.workCategory,
+            scheduleInsight: context.scheduleInsight,
+            adaptationProfile: context.adaptationProfile,
+            rhythmSummary: context.rhythmSummary,
+            continuousSittingMinutes: sittingMinutes,
+            recentMeetingMinutes: context.recentMeetingMinutes
+        )
+
         let preferSeated = context.scheduleInsight.shouldPreferShortSeatedBreak
         let maxDuration = preferSeated ? 35 : nil
-        let contextRegions = combinedPreferredRegions(for: context, useExploration: true)
+        let contextRegions = combinedPreferredRegions(for: context, guidance: guidance, useExploration: true)
         let avoided = context.adaptationProfile.avoidedExerciseIDs()
 
         let exercise = ExerciseLibrary.selectExercise(
@@ -403,6 +419,7 @@ public final class BreakCoachService {
             recentRegions: context.stats.recentRegions,
             continuousSittingMinutes: sittingMinutes,
             preferSeated: preferSeated,
+            preferStanding: guidance.preferStanding,
             preferredRegions: contextRegions,
             avoidedIDs: avoided,
             maxDurationSeconds: maxDuration
@@ -411,7 +428,7 @@ public final class BreakCoachService {
         return BreakRecommendation(
             exercise: exercise,
             fact: fact,
-            coachingNote: smartFallbackNote(context: context, exercise: exercise),
+            coachingNote: smartFallbackNote(context: context, guidance: guidance, exercise: exercise),
             focusCue: exercise.safetyCue,
             generatedByAI: false
         )
@@ -463,6 +480,16 @@ public final class BreakCoachService {
             return fallback
         }
 
+        let guidance = AdaptiveBreakPolicy.evaluate(
+            at: context.now,
+            workCategory: context.workCategory,
+            scheduleInsight: context.scheduleInsight,
+            adaptationProfile: context.adaptationProfile,
+            rhythmSummary: context.rhythmSummary,
+            continuousSittingMinutes: sittingMinutes,
+            recentMeetingMinutes: context.recentMeetingMinutes
+        )
+
         let preferSeated = context.scheduleInsight.shouldPreferShortSeatedBreak
         let candidateExercises = ExerciseLibrary.exercises.filter { ex in
             if preferSeated && (ex.requiresStanding || ex.durationSeconds > 35) {
@@ -478,7 +505,7 @@ public final class BreakCoachService {
 
         let recentIDs = context.stats.recentExerciseIDs.suffix(4).joined(separator: ", ")
         let recentRegions = context.stats.recentRegions.suffix(4).map(\.rawValue).joined(separator: ", ")
-        let favoredRegions = combinedPreferredRegions(for: context, useExploration: true).map(\.rawValue).joined(separator: ", ")
+        let favoredRegions = combinedPreferredRegions(for: context, guidance: guidance, useExploration: true).map(\.rawValue).joined(separator: ", ")
         let avoided = context.adaptationProfile.avoidedExerciseIDs().sorted().joined(separator: ", ")
         let noteText = context.userNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let activeLoad = context.scheduleInsight.activeMeetingLoad ?? context.scheduleInsight.upcomingMaxLoad
@@ -499,9 +526,18 @@ public final class BreakCoachService {
 
         let timePeriod = timeOfDayLabel(for: context.now)
         let appLabel = context.frontmostAppName.map { "\($0) (\(context.workCategory.displayName))" } ?? context.workCategory.displayName
-        let constraintNote = preferSeated
-            ? "MUST be seated (standing=false) and <= 35s."
-            : (sittingMinutes >= 90 ? "Standing or circulation-walk strongly encouraged after \(sittingMinutes)m sitting." : "Seated or standing allowed.")
+        let constraintNote: String
+        if preferSeated {
+            constraintNote = "MUST be seated (standing=false) and <= 35s."
+        } else if sittingMinutes >= 90 {
+            constraintNote = "Standing or circulation-walk strongly encouraged after \(sittingMinutes)m sitting."
+        } else if guidance.preferStanding {
+            constraintNote = "Prefer standing exercise (standing=true) for post-lunch/circulation support."
+        } else {
+            constraintNote = "Seated or standing allowed."
+        }
+
+        let adaptiveCueLine = guidance.headlineReason ?? (guidance.activePlanBadges.isEmpty ? "Standard balanced cadence" : guidance.activePlanBadges.joined(separator: " · "))
 
         // Prefix matches `Self.recommendationCatalogPrefix` verbatim so the prewarmed KV cache hits.
         let fullPrompt = """
@@ -510,8 +546,9 @@ public final class BreakCoachService {
         Pick the best exerciseId for this moment.
         Trigger: \(context.reason) (\(context.kind.rawValue))
         Constraints: \(constraintNote)
+        Adaptive plan: \(adaptiveCueLine)
         Time of day: \(timePeriod)
-        Cognitive load: \(activeLoad.rawValue)\(context.scheduleInsight.isHighCognitiveLoadContext ? " (prefer calming breath & upper-body tension release)" : "")
+        Cognitive load: \(activeLoad.rawValue)\(guidance.preferDecompression ? " (prefer calming breath & upper-body tension release)" : "")
         Sitting streak: \(sittingMinutes)m · Completed today: \(context.stats.stretchesCompleted)
         Current work mode: \(appLabel)
         Schedule context: \(calendarLine)
@@ -844,6 +881,7 @@ public final class BreakCoachService {
 
     private func combinedPreferredRegions(
         for context: BreakCoachContext,
+        guidance: AdaptiveBreakGuidance,
         useExploration: Bool
     ) -> [BodyRegion] {
         var regions: [BodyRegion] = []
@@ -856,6 +894,11 @@ public final class BreakCoachService {
         if noteLower.contains("hip") { regions.append(.hips) }
         if noteLower.contains("calf") || noteLower.contains("calves") { regions.append(.calves) }
         if noteLower.contains("leg") { regions.append(.legs) }
+
+        // Science-backed adaptive priorities (post-meeting decompression, post-lunch circulation, peak-focus recovery)
+        for r in guidance.priorityRegions where !regions.contains(r) {
+            regions.append(r)
+        }
 
         let hour = Calendar.current.component(.hour, from: context.now)
         let activeLoad = context.scheduleInsight.activeMeetingLoad ?? context.scheduleInsight.upcomingMaxLoad
@@ -870,13 +913,6 @@ public final class BreakCoachService {
             regions.append(r)
         }
 
-        // During high cognitive load, gently favor calming upper-body & breath-opening stretches
-        if context.scheduleInsight.isHighCognitiveLoadContext {
-            for calming: BodyRegion in [.neck, .chest, .shoulders] where !regions.contains(calming) {
-                regions.append(calming)
-            }
-        }
-
         for r in context.workCategory.preferredRegions where !regions.contains(r) {
             regions.append(r)
         }
@@ -886,15 +922,19 @@ public final class BreakCoachService {
         return regions
     }
 
-    private func smartFallbackNote(context: BreakCoachContext, exercise: Exercise) -> String {
+    private func smartFallbackNote(
+        context: BreakCoachContext,
+        guidance: AdaptiveBreakGuidance,
+        exercise: Exercise
+    ) -> String {
         if context.scheduleInsight.isMeetingMarathonImminent {
             return "Prep before your \(context.scheduleInsight.upcomingMarathonMinutes)m meeting block with \(exercise.name)."
         }
         if context.scheduleInsight.shouldPreferShortSeatedBreak, let mins = context.scheduleInsight.minutesUntilNextMeeting {
             return "Quick \(exercise.durationSeconds)s seated reset — \(mins)m before your next call."
         }
-        if context.scheduleInsight.isHighCognitiveLoadContext {
-            return "Calm \(exercise.durationSeconds)s \(exercise.bodyRegion.displayName.lowercased()) reset to decompress from high-focus work."
+        if let headline = guidance.headlineReason {
+            return headline
         }
         switch context.workCategory {
         case .codingAndWriting:

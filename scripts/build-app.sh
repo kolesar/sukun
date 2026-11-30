@@ -33,7 +33,27 @@ shopt -u nullglob
 
 printf "APPL????" > "$CONTENTS_DIR/PkgInfo"
 
-codesign --force --deep --sign - "$APP_DIR"
+# Prefer a stable code-signing identity so macOS TCC permissions (Calendar, Focus, etc.)
+# persist across rebuilds instead of resetting when an ad-hoc cdhash changes.
+SIGN_IDENTITY="${SUKUN_SIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+    IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+    SIGN_IDENTITY="$(printf "%s\n" "$IDENTITIES" | awk '/Developer ID Application/ && !/CSSMERR_/ {print $2; exit}')"
+    if [[ -z "$SIGN_IDENTITY" ]]; then
+        SIGN_IDENTITY="$(printf "%s\n" "$IDENTITIES" | awk '/Apple Development/ && !/CSSMERR_/ {print $2; exit}')"
+    fi
+    if [[ -z "$SIGN_IDENTITY" ]]; then
+        SIGN_IDENTITY="$(printf "%s\n" "$IDENTITIES" | awk '/"Sukun Local Dev"/ {print $2; exit}')"
+    fi
+fi
+
+if [[ -n "$SIGN_IDENTITY" ]]; then
+    echo "Signing with stable identity: $SIGN_IDENTITY"
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"
+else
+    echo "Signing ad-hoc (no persistent code-signing identity found; macOS privacy permissions may reset on rebuild)."
+    codesign --force --deep --sign - "$APP_DIR"
+fi
 
 echo "Built bundle at: $APP_DIR"
 echo "Run with: open \"$APP_DIR\""

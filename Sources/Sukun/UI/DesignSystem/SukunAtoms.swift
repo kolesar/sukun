@@ -110,3 +110,73 @@ struct SukunDivider: View {
             .frame(height: 1)
     }
 }
+
+/// Lightweight wrapping flow layout (KISS, zero dependencies, LTR & RTL aware)
+/// so multi-language button groups, chips, and badges wrap cleanly inside cards instead of overflowing.
+struct SukunFlowLayout: Layout {
+    var spacing: CGFloat = SukunSpace.sm
+    var lineSpacing: CGFloat = SukunSpace.sm
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let itemProposal = maxWidth.isFinite
+                ? ProposedViewSize(width: maxWidth, height: nil)
+                : .unspecified
+            let size = subview.sizeThatFits(itemProposal)
+
+            if currentX > 0 && currentX + spacing + size.width > maxWidth {
+                currentX = 0
+                currentY += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+
+            if currentX > 0 {
+                currentX += spacing
+            }
+            currentX += size.width
+            rowHeight = max(rowHeight, size.height)
+            usedWidth = max(usedWidth, currentX)
+        }
+
+        return CGSize(
+            width: maxWidth.isFinite ? min(maxWidth, usedWidth) : usedWidth,
+            height: currentY + rowHeight
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = bounds.width
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+
+            if currentX > bounds.minX && currentX + spacing + size.width > bounds.maxX + 0.5 {
+                currentX = bounds.minX
+                currentY += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+
+            if currentX > bounds.minX {
+                currentX += spacing
+            }
+
+            let clampedWidth = min(size.width, maxWidth)
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: clampedWidth, height: size.height)
+            )
+            currentX += clampedWidth
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
