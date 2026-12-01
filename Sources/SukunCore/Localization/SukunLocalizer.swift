@@ -123,9 +123,48 @@ public final class SukunLocalizer: @unchecked Sendable {
     private var activeCode: String = AppLanguages.defaultCode
 
     public init(bundle: Bundle? = nil) {
-        let resolvedBundle = bundle ?? .module
+        let resolvedBundle = bundle ?? Self.resolveResourceBundle()
         self.bundle = resolvedBundle
         self.catalogs[AppLanguages.defaultCode] = Self.loadCatalog(code: AppLanguages.defaultCode, bundle: resolvedBundle)
+    }
+
+    /// Locates `Sukun_SukunCore.bundle` safely across standalone macOS `.app` bundles,
+    /// Xcode builds, SwiftPM CLI builds, and unit tests without tripping SwiftPM's hardcoded
+    /// build-path `fatalError` in `Bundle.module`.
+    public static func resolveResourceBundle(
+        mainBundleURL: URL = Bundle.main.bundleURL,
+        mainResourceURL: URL? = Bundle.main.resourceURL,
+        fallbackToModule: Bool = true
+    ) -> Bundle {
+        let bundleFilename = "Sukun_SukunCore.bundle"
+        var candidates: [URL] = []
+
+        if let mainResourceURL {
+            candidates.append(mainResourceURL.appendingPathComponent(bundleFilename))
+        }
+        candidates.append(
+            mainBundleURL
+                .appendingPathComponent("Contents", isDirectory: true)
+                .appendingPathComponent("Resources", isDirectory: true)
+                .appendingPathComponent(bundleFilename)
+        )
+        if let classResourceURL = Bundle(for: SukunLocalizer.self).resourceURL {
+            candidates.append(classResourceURL.appendingPathComponent(bundleFilename))
+        }
+        candidates.append(mainBundleURL.appendingPathComponent(bundleFilename))
+
+        for candidate in candidates {
+            if FileManager.default.fileExists(atPath: candidate.path),
+               let resolved = Bundle(url: candidate) {
+                return resolved
+            }
+        }
+
+        if let loaded = Bundle.allBundles.first(where: { $0.bundleURL.lastPathComponent == bundleFilename }) {
+            return loaded
+        }
+
+        return fallbackToModule ? .module : .main
     }
 
     public var currentLanguageCode: String {
@@ -218,10 +257,16 @@ public final class SukunLocalizer: @unchecked Sendable {
 
     private static func loadCatalog(code: String, bundle: Bundle) -> [String: String] {
         let filename = "strings.\(code)"
+        let fileWithExt = "\(filename).json"
+        let bundleRoot = bundle.bundleURL
         let candidateURLs: [URL?] = [
             bundle.url(forResource: filename, withExtension: "json", subdirectory: "Resources/Localization"),
             bundle.url(forResource: filename, withExtension: "json", subdirectory: "Localization"),
-            bundle.url(forResource: filename, withExtension: "json")
+            bundle.url(forResource: filename, withExtension: "json"),
+            bundleRoot.appendingPathComponent("Resources/Localization/\(fileWithExt)"),
+            bundleRoot.appendingPathComponent("Contents/Resources/Resources/Localization/\(fileWithExt)"),
+            bundleRoot.appendingPathComponent("Contents/Resources/Localization/\(fileWithExt)"),
+            bundleRoot.appendingPathComponent("Localization/\(fileWithExt)")
         ]
         for candidate in candidateURLs {
             if let url = candidate,

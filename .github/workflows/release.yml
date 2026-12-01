@@ -43,6 +43,17 @@ jobs:
             echo "## Sukun ${{ steps.meta.outputs.tag }}" > "$NOTES_FILE"
             echo "- Release build of Sukun for macOS." >> "$NOTES_FILE"
           fi
+          cat <<'EOF' >> "$NOTES_FILE"
+
+
+          ### First Launch on macOS (Open-Source Ad-Hoc Build)
+          1. Unzip the archive and drag **Sukun.app** into `/Applications`.
+          2. Because CI builds are ad-hoc signed without a paid Apple Developer ID certificate, macOS Gatekeeper may show *"Apple could not verify Sukun"* on first launch.
+          3. Approve it via **System Settings → Privacy & Security → Open Anyway**, or run:
+             ```bash
+             xattr -dr com.apple.quarantine /Applications/Sukun.app && open /Applications/Sukun.app
+             ```
+          EOF
           echo "file=${NOTES_FILE}" >> "$GITHUB_OUTPUT"
 
       - name: Build, package (ditto), compute SHA-256 & generate latest.json
@@ -53,6 +64,20 @@ jobs:
             "${{ steps.meta.outputs.version }}" \
             "${{ steps.meta.outputs.build }}" \
             "${{ steps.notes.outputs.file }}"
+
+      - name: Verify packaged standalone .app bundle integrity
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ZIP_FILE="$(ls build/dist/Sukun-${TAG}-macos-*.zip)"
+          SMOKE_DIR="/tmp/sukun-smoke-${TAG}"
+          rm -rf "$SMOKE_DIR"
+          mkdir -p "$SMOKE_DIR"
+          ditto -x -k "$ZIP_FILE" "$SMOKE_DIR"
+          APP_BUNDLE="$SMOKE_DIR/Sukun.app"
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+          test -d "$APP_BUNDLE/Contents/Resources/Sukun_SukunCore.bundle"
+          find "$APP_BUNDLE/Contents/Resources/Sukun_SukunCore.bundle" -name "strings.en.json" | grep -q "strings.en.json"
+          rm -rf "$SMOKE_DIR"
 
       - name: Publish GitHub Release (binary + sha256 first, then latest.json)
         env:

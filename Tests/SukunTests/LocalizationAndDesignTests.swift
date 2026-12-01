@@ -36,6 +36,45 @@ struct LocalizationAndDesignTests {
         }
     }
 
+    @Test("resolveResourceBundle loads standalone .app/Contents/Resources bundles across flat and nested SwiftPM layouts")
+    func standaloneAppBundleResourceResolution() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("SukunBundleTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        // 1. Flat SwiftPM CLI layout: Fake.app/Contents/Resources/Sukun_SukunCore.bundle/Resources/Localization/strings.en.json
+        let flatApp = tempRoot.appendingPathComponent("FlatSukun.app", isDirectory: true)
+        let flatResources = flatApp.appendingPathComponent("Contents/Resources", isDirectory: true)
+        let flatLocDir = flatResources.appendingPathComponent("Sukun_SukunCore.bundle/Resources/Localization", isDirectory: true)
+        try fm.createDirectory(at: flatLocDir, withIntermediateDirectories: true)
+        try Data(#"{"test.hello":"Hello Flat"}"#.utf8)
+            .write(to: flatLocDir.appendingPathComponent("strings.en.json"))
+
+        let flatBundle = SukunLocalizer.resolveResourceBundle(
+            mainBundleURL: flatApp,
+            mainResourceURL: flatResources,
+            fallbackToModule: false
+        )
+        let flatLocalizer = SukunLocalizer(bundle: flatBundle)
+        #expect(flatLocalizer.string("test.hello") == "Hello Flat")
+
+        // 2. Nested SwiftBuild/Xcode layout: Fake.app/Contents/Resources/Sukun_SukunCore.bundle/Contents/Resources/Resources/Localization/strings.en.json
+        let nestedApp = tempRoot.appendingPathComponent("NestedSukun.app", isDirectory: true)
+        let nestedResources = nestedApp.appendingPathComponent("Contents/Resources", isDirectory: true)
+        let nestedLocDir = nestedResources.appendingPathComponent("Sukun_SukunCore.bundle/Contents/Resources/Resources/Localization", isDirectory: true)
+        try fm.createDirectory(at: nestedLocDir, withIntermediateDirectories: true)
+        try Data(#"{"test.hello":"Hello Nested"}"#.utf8)
+            .write(to: nestedLocDir.appendingPathComponent("strings.en.json"))
+
+        let nestedBundle = SukunLocalizer.resolveResourceBundle(
+            mainBundleURL: nestedApp,
+            mainResourceURL: nestedResources,
+            fallbackToModule: false
+        )
+        let nestedLocalizer = SukunLocalizer(bundle: nestedBundle)
+        #expect(nestedLocalizer.string("test.hello") == "Hello Nested")
+    }
+
     @Test("Language resolution supports RTL metadata and maps hr/sr/cnr locales to Bosnian")
     func languageResolutionAndRTLMetadata() {
         #expect(AppLanguages.all.count == 10)
