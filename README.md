@@ -23,6 +23,18 @@ An intelligent, privacy-first macOS menu bar wellness assistant that protects yo
 
 ---
 
+## Download & Install
+
+1. Download the latest `Sukun-v*-macos-arm64.zip` from [**GitHub Releases**](https://github.com/kolesar/sukun/releases/latest), unzip it, and drag **Sukun.app** into `/Applications`.
+2. Because public GitHub Actions builds are ad-hoc signed (open-source, without a paid Apple Developer ID certificate), macOS Gatekeeper will block the first launch with *"Apple could not verify Sukun"*. Clear the browser quarantine flag and launch once with:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Sukun.app && open /Applications/Sukun.app
+   ```
+   *(Alternatively, open **System Settings → Privacy & Security → Open Anyway**.)*
+3. Future in-app updates via **Settings → About → Check for Updates** swap the bundle atomically without adding browser quarantine.
+
+---
+
 ## Screenshots
 
 ### Menu Bar Popover & Floating Corner HUDs
@@ -199,17 +211,6 @@ Designed to prioritize obligatory prayers ahead of desk breaks while respecting 
 
 ---
 
-## Install from GitHub Releases
-
-1. Download the latest `Sukun-v*-macos-arm64.zip` from [GitHub Releases](https://github.com/kolesar/sukun/releases/latest), unzip it, and drag **Sukun.app** into `/Applications`.
-2. Because CI builds are ad-hoc signed without a paid Apple Developer ID certificate, macOS Gatekeeper may show *"Apple could not verify Sukun"* on first launch. Approve it via **System Settings → Privacy & Security → Open Anyway**, or run:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Sukun.app && open /Applications/Sukun.app
-   ```
-3. Subsequent in-app updates via **Settings → About → Check for Updates** swap the bundle atomically without triggering browser quarantine.
-
----
-
 ## Build & Run
 
 ```bash
@@ -223,7 +224,7 @@ swift test
 ./scripts/build-app.sh
 
 # Package a GitHub Release archive (.zip via ditto, .sha256, and latest.json)
-./scripts/release-package.sh 1.2.1 4
+./scripts/release-package.sh 1.2.2 5
 
 # Launch the menu bar app
 open build/Sukun.app
@@ -246,8 +247,8 @@ Sukun ships with an automated GitHub Actions release pipeline ([`.github/workflo
    - Save the printed **private key** in GitHub under **Settings → Secrets and variables → Actions → `SUKUN_ED25519_PRIVATE_KEY`** (never commit private keys to Git).
 2. **Publish a New Release:**
    ```bash
-   git tag -a v1.2.1 -m "Sukun v1.2.1"
-   git push origin v1.2.1
+   git tag -a v1.2.2 -m "Sukun v1.2.2"
+   git push origin v1.2.2
    ```
    GitHub Actions runs `swift test`, packages `Sukun.app` with `ditto`, computes SHA-256 (and optional Ed25519 signature), publishes the GitHub Release assets, and uploads `latest.json` last so installed clients never encounter a 404.
 

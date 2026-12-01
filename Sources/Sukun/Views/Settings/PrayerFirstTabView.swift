@@ -9,6 +9,7 @@ struct PrayerFirstTabView: View {
     @State private var vaktijaEUCountryFilter: String = ""
     @State private var citySearchQuery: String = ""
     @State private var selectedCustomPrayer: PrayerName = .dhuhr
+    @State private var previewDhikrIndex: Int = 0
 
     private var loc: LocalizationController { coordinator.localization }
 
@@ -450,7 +451,9 @@ struct PrayerFirstTabView: View {
     }
 
     private var dhikrSection: some View {
-        let previewDhikr = DhikrLibrary.items[0]
+        let allDhikr = DhikrLibrary.items
+        let safeIndex = allDhikr.isEmpty ? 0 : ((previewDhikrIndex % allDhikr.count) + allDhikr.count) % allDhikr.count
+        let previewDhikr = allDhikr[safeIndex]
         let langPref = coordinator.preferences.prayer.dhikrLanguage
         let appLang = loc.activeLanguageCode
         let activeLangInfo = AppLanguages.info(for: appLang)
@@ -519,6 +522,40 @@ struct PrayerFirstTabView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                HStack(spacing: SukunSpace.sm) {
+                    Text(previewDhikr.source)
+                        .font(SukunType.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Button {
+                            previewDhikrIndex = (safeIndex - 1 + allDhikr.count) % allDhikr.count
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(width: 24, height: 24)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Previous Dhikr")
+
+                        Text("\(safeIndex + 1) / \(allDhikr.count)")
+                            .font(SukunType.captionMedium.monospacedDigit())
+                            .foregroundStyle(.secondary)
+
+                        Button {
+                            previewDhikrIndex = (safeIndex + 1) % allDhikr.count
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(width: 24, height: 24)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Next Dhikr")
+                    }
+                }
+                .padding(.top, 2)
             }
             .padding(SukunSpace.md)
             .background(RoundedRectangle(cornerRadius: SukunRadius.control, style: .continuous).fill(.quaternary.opacity(0.45)))

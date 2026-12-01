@@ -674,22 +674,29 @@ struct OverlayView: View {
             }
 
             HStack(spacing: 8) {
+                if let idx = DhikrLibrary.items.firstIndex(where: { $0.id == dhikr.id }) {
+                    Text("\(idx + 1)/\(DhikrLibrary.items.count)")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.teal.opacity(0.9))
+                    Text("·")
+                        .foregroundStyle(.white.opacity(0.38))
+                }
+
                 Text(dhikr.source)
                     .font(.system(size: 12, design: .rounded))
-                    .foregroundStyle(.white.opacity(isHoveringDhikr ? 0.72 : 0.48))
+                    .foregroundStyle(.white.opacity(isHoveringDhikr ? 0.78 : 0.56))
 
-                if isHoveringDhikr {
-                    Text("·")
-                        .foregroundStyle(.white.opacity(0.42))
-                    Button {
-                        onNextDhikr?()
-                    } label: {
-                        Label("Next (Z)", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.88))
-                    }
-                    .buttonStyle(.plain)
+                Text("·")
+                    .foregroundStyle(.white.opacity(0.38))
+
+                Button {
+                    onNextDhikr?()
+                } label: {
+                    Label("Next (Z)", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(isHoveringDhikr ? 0.94 : 0.72))
                 }
+                .buttonStyle(.plain)
             }
             .animation(SukunMotion.standard(reduceMotion: reduceMotion), value: isHoveringDhikr)
         }

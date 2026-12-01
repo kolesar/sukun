@@ -21,6 +21,8 @@ final class PrayerCoordinator {
 
     private let engine: PrayerScheduleEngine
     private let service: PrayerTimesService
+    private let defaults: UserDefaults
+    private static let recentDhikrStorageKey = "sukun.recentDhikrIDs.v1"
 
     private var recentDhikrIDs: [String] = []
     private var lastFetchDateKey: String = ""
@@ -31,10 +33,15 @@ final class PrayerCoordinator {
 
     init(
         engine: PrayerScheduleEngine = PrayerScheduleEngine(),
-        service: PrayerTimesService = PrayerTimesService()
+        service: PrayerTimesService = PrayerTimesService(),
+        defaults: UserDefaults = .standard
     ) {
         self.engine = engine
         self.service = service
+        self.defaults = defaults
+        let validIDs = Set(DhikrLibrary.items.map(\.id))
+        let stored = defaults.stringArray(forKey: Self.recentDhikrStorageKey) ?? []
+        self.recentDhikrIDs = stored.filter { validIDs.contains($0) }
     }
 
     // MARK: - Persistence Restoration
@@ -312,5 +319,6 @@ final class PrayerCoordinator {
         if recentDhikrIDs.count > DhikrLibrary.items.count {
             recentDhikrIDs.removeFirst()
         }
+        defaults.set(recentDhikrIDs, forKey: Self.recentDhikrStorageKey)
     }
 }
