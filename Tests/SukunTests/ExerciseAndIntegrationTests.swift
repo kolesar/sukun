@@ -256,7 +256,7 @@ struct ExerciseAndIntegrationTests {
     @Test("BreakCoachService honors EventLoad.highFocus, routes prayer/stretch coach tools, and grounds reflections in 7-day history")
     func breakCoachPhase3DeterministicFlows() async {
         let coach = BreakCoachService()
-        var stats = DailyErgonomicStats(dateKey: "2026-11-28")
+        var stats = DailyErgonomicStats(dateKey: DailyErgonomicStats.makeDateKey(for: Date()))
         stats.activeDeskSecondsToday = 7200
         stats.continuousSittingSeconds = 1800
         stats.longestSittingStreakSeconds = 2100

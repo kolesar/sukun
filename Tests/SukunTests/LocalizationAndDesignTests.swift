@@ -73,6 +73,11 @@ struct LocalizationAndDesignTests {
         )
         let nestedLocalizer = SukunLocalizer(bundle: nestedBundle)
         #expect(nestedLocalizer.string("test.hello") == "Hello Nested")
+
+        // 3. Deleting temporary test bundles must never poison default resolution via Bundle.allBundles
+        try fm.removeItem(at: tempRoot)
+        let defaultLocalizer = SukunLocalizer()
+        #expect(defaultLocalizer.catalog(for: "en").count >= 250)
     }
 
     @Test("Language resolution supports RTL metadata and maps hr/sr/cnr locales to Bosnian")

@@ -148,20 +148,26 @@ public final class SukunLocalizer: @unchecked Sendable {
                 .appendingPathComponent("Resources", isDirectory: true)
                 .appendingPathComponent(bundleFilename)
         )
-        if let classResourceURL = Bundle(for: SukunLocalizer.self).resourceURL {
-            candidates.append(classResourceURL.appendingPathComponent(bundleFilename))
-        }
         candidates.append(mainBundleURL.appendingPathComponent(bundleFilename))
+
+        if fallbackToModule {
+            let classBundle = Bundle(for: SukunLocalizer.self)
+            if let classResourceURL = classBundle.resourceURL {
+                candidates.append(classResourceURL.appendingPathComponent(bundleFilename))
+            }
+            // SwiftPM CLI places resource bundles as siblings next to the test bundle / executable.
+            candidates.append(
+                classBundle.bundleURL
+                    .deletingLastPathComponent()
+                    .appendingPathComponent(bundleFilename)
+            )
+        }
 
         for candidate in candidates {
             if FileManager.default.fileExists(atPath: candidate.path),
                let resolved = Bundle(url: candidate) {
                 return resolved
             }
-        }
-
-        if let loaded = Bundle.allBundles.first(where: { $0.bundleURL.lastPathComponent == bundleFilename }) {
-            return loaded
         }
 
         return fallbackToModule ? .module : .main
