@@ -406,9 +406,20 @@ public struct ErgonomicPreferences: Codable, Equatable, Sendable {
     public var adaptToBehavior: Bool = true
     public var useFrontmostAppContext: Bool = true
 
-    /// Optional on-device Apple Intelligence coaching (FoundationModels).
+    /// Optional on-device Apple Intelligence coaching (FoundationModels) and local OpenAI-compatible fallback.
     public var useOnDeviceCoach: Bool = true
+    public var localAICoachMode: LocalAICoachMode = .auto
+    public var localAIEndpointURL: String = ""
+    public var localAIModelName: String = ""
     public var userErgonomicNote: String = ""
+
+    public var localAICoachConfig: LocalAICoachConfig {
+        LocalAICoachConfig(
+            mode: useOnDeviceCoach ? localAICoachMode : .guidedOnly,
+            customEndpointURL: localAIEndpointURL,
+            preferredModel: localAIModelName
+        )
+    }
 
     /// Interface localization (`"system"` or one of `AppLanguages.supportedCodes`), appearance theme,
     /// and global keyboard shortcut (`Control+Option+B`).
@@ -466,6 +477,9 @@ public struct ErgonomicPreferences: Codable, Equatable, Sendable {
         adaptToBehavior = try container.decodeIfPresent(Bool.self, forKey: .adaptToBehavior) ?? defaults.adaptToBehavior
         useFrontmostAppContext = try container.decodeIfPresent(Bool.self, forKey: .useFrontmostAppContext) ?? defaults.useFrontmostAppContext
         useOnDeviceCoach = try container.decodeIfPresent(Bool.self, forKey: .useOnDeviceCoach) ?? defaults.useOnDeviceCoach
+        localAICoachMode = try container.decodeIfPresent(LocalAICoachMode.self, forKey: .localAICoachMode) ?? defaults.localAICoachMode
+        localAIEndpointURL = try container.decodeIfPresent(String.self, forKey: .localAIEndpointURL) ?? defaults.localAIEndpointURL
+        localAIModelName = try container.decodeIfPresent(String.self, forKey: .localAIModelName) ?? defaults.localAIModelName
         userErgonomicNote = try container.decodeIfPresent(String.self, forKey: .userErgonomicNote) ?? defaults.userErgonomicNote
         appLanguage = try container.decodeIfPresent(String.self, forKey: .appLanguage) ?? defaults.appLanguage
         appTheme = try container.decodeIfPresent(AppTheme.self, forKey: .appTheme) ?? defaults.appTheme

@@ -2,12 +2,45 @@ import SukunCore
 import SwiftUI
 
 struct PrayerNudgeView: View {
+    static let expandedWidth: CGFloat = 392
+
     let event: PrayerNotificationEvent
     let timeZone: TimeZone
+    var initialCollapsed: Bool = false
+    var referenceDate: Date? = nil
     let onMarkPrayed: () -> Void
-    let onPauseStretches15m: () -> Void
-    let onSnooze5m: () -> Void
+    let onRemindIn15m: () -> Void
     let onDismiss: () -> Void
+    var onCollapsedChanged: ((Bool) -> Void)? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @State private var isCollapsed: Bool = false
+    @State private var currentTime: Date = Date()
+    @State private var tickTimer: Timer?
+
+    init(
+        event: PrayerNotificationEvent,
+        timeZone: TimeZone,
+        initialCollapsed: Bool = false,
+        referenceDate: Date? = nil,
+        onMarkPrayed: @escaping () -> Void,
+        onRemindIn15m: @escaping () -> Void,
+        onDismiss: @escaping () -> Void,
+        onCollapsedChanged: ((Bool) -> Void)? = nil
+    ) {
+        self.event = event
+        self.timeZone = timeZone
+        self.initialCollapsed = initialCollapsed
+        self.referenceDate = referenceDate
+        self.onMarkPrayed = onMarkPrayed
+        self.onRemindIn15m = onRemindIn15m
+        self.onDismiss = onDismiss
+        self.onCollapsedChanged = onCollapsedChanged
+        self._isCollapsed = State(initialValue: initialCollapsed)
+        self._currentTime = State(initialValue: referenceDate ?? Date())
+    }
 
     private var accentColor: Color {
         switch event.alertKind {
@@ -31,7 +64,47 @@ struct PrayerNudgeView: View {
         return formatter.string(from: event.entry.windowEnd)
     }
 
+    private var windowProgress: Double {
+        event.entry.windowElapsedProgress(at: referenceDate ?? currentTime)
+    }
+
+    private var windowProgressPercent: Int {
+        Int((windowProgress * 100.0).rounded())
+    }
+
     var body: some View {
+        CollapsibleHUDFrame(
+            expandedWidth: Self.expandedWidth,
+            accentColor: accentColor,
+            compactSymbol: event.prayer.sfSymbol,
+            compactLabel: formattedPrayerTime,
+            collapsedAccessibilityLabel: Loc.f(
+                "prayerHud.collapsedA11y",
+                ContentText.prayerName(event.prayer),
+                formattedPrayerTime,
+                fallback: "\(ContentText.prayerName(event.prayer)) prayer reminder at \(formattedPrayerTime), collapsed. Activate to expand."
+            ),
+            isCollapsed: $isCollapsed,
+            onCollapsedChanged: onCollapsedChanged
+        ) {
+            expandedCardBody
+        }
+        .onAppear {
+            guard referenceDate == nil else { return }
+            tickTimer?.invalidate()
+            tickTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+                Task { @MainActor in
+                    currentTime = Date()
+                }
+            }
+        }
+        .onDisappear {
+            tickTimer?.invalidate()
+            tickTimer = nil
+        }
+    }
+
+    private var expandedCardBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: event.prayer.sfSymbol)
@@ -77,78 +150,110 @@ struct PrayerNudgeView: View {
 
                 Spacer(minLength: 4)
 
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.glass)
-                .accessibilityLabel(Loc.t("common.dismiss", fallback: "Dismiss"))
-                .help(Loc.t("common.dismiss", fallback: "Dismiss"))
-            }
-
-            HStack(spacing: 6) {
-                Image(systemName: "clock")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Text("\(formattedPrayerTime) – \(formattedWindowEnd)")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if event.alertKind == .windowClosingUrgent {
-                    Text(Loc.t("prayerPage.urgent", fallback: "Closing soon"))
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(.orange)
+                HUDCollapseChevronButton {
+                    collapseHUD()
                 }
             }
 
-            HStack(spacing: 8) {
+            // Prayer window timeline + linear elapsed progress bar
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text("\(formattedPrayerTime) – \(formattedWindowEnd)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if event.alertKind == .windowClosingUrgent {
+                        Text(Loc.t("prayerPage.urgent", fallback: "Closing soon"))
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(.orange)
+                    } else if windowProgress > 0 {
+                        Text("\(windowProgressPercent)%")
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(.primary.opacity(contrast == .increased ? 0.24 : 0.11))
+                        Capsule()
+                            .fill(accentColor)
+                            .frame(width: max(windowProgress > 0 ? 4 : 0, geo.size.width * windowProgress))
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: windowProgress)
+                    }
+                }
+                .frame(height: 4.5)
+                .accessibilityLabel(
+                    Loc.f(
+                        "prayerHud.windowProgress",
+                        windowProgressPercent,
+                        fallback: "\(windowProgressPercent)% of window elapsed"
+                    )
+                )
+            }
+
+            // Two-row balanced CTA layout (v1.3.1): full-width primary + explicit secondary row
+            VStack(spacing: 8) {
                 Button(action: onMarkPrayed) {
-                    Label(Loc.t("popover.markPrayed", fallback: "Mark Prayed"), systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    Label(Loc.t("prayerHud.markAsPrayed", fallback: "Mark as prayed"), systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(accentColor)
 
-                Button(Loc.t("prayerHud.pause15", fallback: "Pause 15m")) {
-                    onPauseStretches15m()
-                }
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .buttonStyle(.glass)
-                .help("Pause stretch reminders for 15 minutes while you pray")
+                HStack(spacing: 8) {
+                    Button(Loc.t("hud.remindIn15", fallback: "Remind me in 15 min")) {
+                        onRemindIn15m()
+                    }
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.glass)
 
-                Button(Loc.t("hud.snooze5", fallback: "5 min")) {
-                    onSnooze5m()
+                    Button(Loc.t("prayerHud.dismissReminder", fallback: "Dismiss reminder")) {
+                        onDismiss()
+                    }
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.glass)
                 }
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .buttonStyle(.glass)
-                .help("Remind again in 5 minutes")
             }
         }
-        .padding(16)
-        .frame(width: 392)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    private func collapseHUD() {
+        if reduceMotion {
+            isCollapsed = true
+        } else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                isCollapsed = true
+            }
+        }
+        onCollapsedChanged?(true)
     }
 }
 
-#Preview("Prayer Reminder HUD") {
+#Preview("Prayer Reminder HUD (Expanded)") {
     let now = Date()
     let entry = ResolvedPrayerEntry(
         prayer: .dhuhr,
-        officialStart: now.addingTimeInterval(600),
-        effectiveTime: now.addingTimeInterval(600),
-        windowEnd: now.addingTimeInterval(4 * 3600),
+        officialStart: now.addingTimeInterval(-3600),
+        effectiveTime: now.addingTimeInterval(-3600),
+        windowEnd: now.addingTimeInterval(2 * 3600),
         ruleApplied: .bosnianDhuhrDefault(),
         wasClampedToValidWindow: false,
         isDaylightSavingTime: true
     )
     let event = PrayerNotificationEvent(
         prayer: .dhuhr,
-        alertKind: .prePrayer,
+        alertKind: .prayerEntered,
         entry: entry,
-        headline: "Dhuhr in 10 min (13:30)",
-        detail: "Custom schedule active · Official Takvim start: 12:48. Prepare for a mindful reset.",
+        headline: "Time for Dhuhr (13:30)",
+        detail: "Custom schedule active · Official Takvim start: 12:48. Pause for a mindful reset.",
         shouldPlaySound: true,
         isQuietMeetingDelivery: false
     )
@@ -156,8 +261,7 @@ struct PrayerNudgeView: View {
         event: event,
         timeZone: .current,
         onMarkPrayed: {},
-        onPauseStretches15m: {},
-        onSnooze5m: {},
+        onRemindIn15m: {},
         onDismiss: {}
     )
     .padding()

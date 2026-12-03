@@ -24,6 +24,7 @@ final class AppCoordinator {
     var coachChatReply: String?
     var coachMessages: [CoachChatMessage] = []
     var isAskingCoach: Bool = false
+    var isDetectingLocalAI: Bool = false
     var coachAvailability: CoachAvailabilityState = .unavailable("Checking...")
     var launchAtLoginEnabled: Bool = false
 
@@ -215,6 +216,9 @@ final class AppCoordinator {
 
         coachService.prewarmSessionIfNeeded()
         prewarmCoachRecommendation()
+        Task { [weak self] in
+            await self?.refreshCoachAvailability(forceRefresh: false)
+        }
         updates.startBackgroundChecksIfEnabled(preferences: preferences)
     }
 
@@ -239,6 +243,7 @@ final class AppCoordinator {
         let oldTheme = preferences.appTheme
         let oldShortcut = preferences.globalShortcutEnabled
         let oldAutoCheckUpdates = preferences.autoCheckForUpdates
+        let oldCoachConfig = preferences.localAICoachConfig
 
         mutate(&preferences)
         engine.preferences = preferences
@@ -261,7 +266,13 @@ final class AppCoordinator {
         prayer.handlePreferencesChanged(old: oldPrayer, new: preferences.prayer)
         syncEngineState()
 
-        if oldNote != preferences.userErgonomicNote || !preferences.useOnDeviceCoach {
+        if oldCoachConfig != preferences.localAICoachConfig {
+            Task { [weak self] in
+                await self?.refreshCoachAvailability(forceRefresh: false)
+            }
+        }
+
+        if oldNote != preferences.userErgonomicNote || !preferences.useOnDeviceCoach || oldCoachConfig != preferences.localAICoachConfig {
             prewarmedRecommendation = nil
             prewarmCoachRecommendation()
         }
@@ -436,7 +447,30 @@ final class AppCoordinator {
             stats: engine.stats,
             adaptation: engine.adaptationProfile,
             history: history,
-            useAI: preferences.useOnDeviceCoach
+            useAI: preferences.useOnDeviceCoach,
+            localAIConfig: preferences.localAICoachConfig
+        )
+    }
+
+    func refreshCoachAvailability(forceRefresh: Bool = false) async {
+        coachAvailability = await coachService.resolvedAvailability(
+            config: preferences.localAICoachConfig,
+            forceRefresh: forceRefresh
+        )
+    }
+
+    func detectLocalAICoach() async {
+        isDetectingLocalAI = true
+        defer { isDetectingLocalAI = false }
+        let probeConfig = LocalAICoachConfig(
+            mode: preferences.localAICoachMode == .guidedOnly ? .localOpenAIOnly : preferences.localAICoachMode,
+            customEndpointURL: preferences.localAIEndpointURL,
+            preferredModel: preferences.localAIModelName
+        )
+        _ = await coachService.detectLocalAI(config: probeConfig)
+        coachAvailability = await coachService.resolvedAvailability(
+            config: preferences.localAICoachConfig,
+            forceRefresh: false
         )
     }
 
@@ -471,6 +505,38 @@ final class AppCoordinator {
             sessionShownExerciseIDs.insert(rec.exercise.id)
         }
         onShowOverlay?(rec)
+        syncEngineState()
+    }
+
+    /// Swaps the recommended exercise directly inside the visible floating stretch HUD
+    /// without opening the full-screen overlay, preserving the user's swap preference in adaptation.
+    func swapHUDExercise(currentExerciseID: String, kind: BreakKind, reason: String) {
+        guard kind != .eyeReset2020 else { return }
+        if let current = ExerciseLibrary.exercise(withID: currentExerciseID) {
+            engine.recordExerciseSwapped(exercise: current)
+            persistence.saveAdaptation(engine.adaptationProfile)
+        }
+        sessionShownExerciseIDs.insert(currentExerciseID)
+        let preferSeated = integrations.scheduleInsight.shouldPreferShortSeatedBreak
+        let altExercise = ExerciseLibrary.selectAlternativeExercise(
+            after: currentExerciseID,
+            excludingIDs: sessionShownExerciseIDs,
+            preferSeated: preferSeated
+        )
+        let rec = BreakRecommendation(
+            exercise: altExercise,
+            fact: HealthFactLibrary.fact(for: altExercise.bodyRegion),
+            coachingNote: ContentText.exerciseInstructions(altExercise),
+            focusCue: ContentText.exerciseSafety(altExercise),
+            generatedByAI: false
+        )
+        currentActiveExercise = rec.exercise
+        if sessionShownExerciseIDs.contains(rec.exercise.id) {
+            sessionShownExerciseIDs = [currentExerciseID, rec.exercise.id]
+        } else {
+            sessionShownExerciseIDs.insert(rec.exercise.id)
+        }
+        onShowNudge?(kind, rec, reason)
         syncEngineState()
     }
 
@@ -556,6 +622,7 @@ final class AppCoordinator {
         let finalReply = await coachService.askCoachStreaming(
             question: trimmed,
             useAI: preferences.useOnDeviceCoach,
+            localAIConfig: preferences.localAICoachConfig,
             handlers: handlers
         ) { [weak self] partial in
             guard let self else { return }
@@ -909,7 +976,11 @@ final class AppCoordinator {
         let context = makeCoachContext(kind: kind, reason: reason)
         Task { [weak self] in
             guard let self else { return }
-            let rec = await self.coachService.recommendBreak(context: context, useAI: self.preferences.useOnDeviceCoach)
+            let rec = await self.coachService.recommendBreak(
+                context: context,
+                useAI: self.preferences.useOnDeviceCoach,
+                localAIConfig: self.preferences.localAICoachConfig
+            )
             deliver(rec)
             self.prewarmCoachRecommendation()
         }
@@ -968,7 +1039,11 @@ final class AppCoordinator {
             defer { self.isPrewarmingCoach = false }
             let kind: BreakKind = Int(self.engine.stats.continuousSittingSeconds / 60) >= 90 ? .walkingBreak : .microStretch
             let context = self.makeCoachContext(kind: kind, reason: "Adaptive movement break")
-            self.prewarmedRecommendation = await self.coachService.recommendBreak(context: context, useAI: true)
+            self.prewarmedRecommendation = await self.coachService.recommendBreak(
+                context: context,
+                useAI: true,
+                localAIConfig: self.preferences.localAICoachConfig
+            )
         }
     }
 

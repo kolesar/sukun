@@ -2,22 +2,57 @@ import SukunCore
 import SwiftUI
 
 struct FloatingNudgeView: View {
+    static let expandedWidth: CGFloat = 384
+
     let kind: BreakKind
     let recommendation: BreakRecommendation
     let reason: String
     let autoEscalateSeconds: Int
     let autoEscalates: Bool
+    var initialCollapsed: Bool = false
     let onStartNow: () -> Void
     let onDoneEyeReset: () -> Void
     let onSnooze: (Int) -> Void
+    var onSwapExercise: (() -> Void)? = nil
     let onSkip: () -> Void
+    var onCollapsedChanged: ((Bool) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var elapsedSeconds: Int = 0
     @State private var isHovering: Bool = false
+    @State private var isCollapsed: Bool = false
     @State private var timer: Timer?
+
+    init(
+        kind: BreakKind,
+        recommendation: BreakRecommendation,
+        reason: String,
+        autoEscalateSeconds: Int,
+        autoEscalates: Bool,
+        initialCollapsed: Bool = false,
+        onStartNow: @escaping () -> Void,
+        onDoneEyeReset: @escaping () -> Void,
+        onSnooze: @escaping (Int) -> Void,
+        onSwapExercise: (() -> Void)? = nil,
+        onSkip: @escaping () -> Void,
+        onCollapsedChanged: ((Bool) -> Void)? = nil
+    ) {
+        self.kind = kind
+        self.recommendation = recommendation
+        self.reason = reason
+        self.autoEscalateSeconds = autoEscalateSeconds
+        self.autoEscalates = autoEscalates
+        self.initialCollapsed = initialCollapsed
+        self.onStartNow = onStartNow
+        self.onDoneEyeReset = onDoneEyeReset
+        self.onSnooze = onSnooze
+        self.onSwapExercise = onSwapExercise
+        self.onSkip = onSkip
+        self.onCollapsedChanged = onCollapsedChanged
+        self._isCollapsed = State(initialValue: initialCollapsed)
+    }
 
     private var showsCountdown: Bool {
         kind == .eyeReset2020 || autoEscalates
@@ -44,6 +79,13 @@ struct FloatingNudgeView: View {
         kind == .eyeReset2020 ? "eye.fill" : recommendation.exercise.bodyRegion.sfSymbol
     }
 
+    private var compactTokenLabel: String {
+        if kind == .eyeReset2020 {
+            return remainingSeconds > 0 ? "\(remainingSeconds)s" : "✓"
+        }
+        return "\(recommendation.exercise.durationSeconds)s"
+    }
+
     private var headerSubtitle: String {
         kind == .eyeReset2020
             ? ContentText.exerciseInstructions(recommendation.exercise)
@@ -67,6 +109,34 @@ struct FloatingNudgeView: View {
     }
 
     var body: some View {
+        CollapsibleHUDFrame(
+            expandedWidth: Self.expandedWidth,
+            accentColor: accentColor,
+            compactSymbol: iconSymbol,
+            compactLabel: compactTokenLabel,
+            collapsedAccessibilityLabel: Loc.f(
+                "hud.collapsedStretchA11y",
+                ContentText.exerciseName(recommendation.exercise),
+                fallback: "\(ContentText.exerciseName(recommendation.exercise)) reminder collapsed. Activate to expand."
+            ),
+            isCollapsed: $isCollapsed,
+            onCollapsedChanged: onCollapsedChanged
+        ) {
+            expandedCardBody
+        }
+        .onHover { hovering in
+            isHovering = hovering
+        }
+        .onAppear {
+            startTimerIfNeeded()
+        }
+        .onDisappear {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    private var expandedCardBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack(alignment: .top, spacing: 12) {
@@ -98,7 +168,7 @@ struct FloatingNudgeView: View {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
-                                .accessibilityLabel("On-device coach")
+                                .accessibilityLabel("AI coach")
                         }
                     }
 
@@ -116,17 +186,12 @@ struct FloatingNudgeView: View {
 
                 Spacer(minLength: 4)
 
-                Button(action: onSkip) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 26, height: 26)
+                HUDCollapseChevronButton {
+                    collapseHUD()
                 }
-                .buttonStyle(.glass)
-                .accessibilityLabel(Loc.t("common.dismiss", fallback: "Dismiss"))
-                .help(Loc.t("common.dismiss", fallback: "Dismiss"))
             }
 
-            // Calm context strip (or countdown bar only when Eye Reset / Auto-Escalate is active)
+            // Calm context strip (or countdown bar when Eye Reset / Auto-Escalate is active)
             if showsCountdown || showsDistinctReasonStrip {
                 VStack(alignment: .leading, spacing: 5) {
                     if showsCountdown {
@@ -154,29 +219,29 @@ struct FloatingNudgeView: View {
 
                         Spacer(minLength: 6)
 
-                    if kind == .eyeReset2020 {
-                        Text(remainingSeconds > 0
-                             ? Loc.f("duration.seconds", remainingSeconds, fallback: "\(remainingSeconds)s")
-                             : Loc.t("tray.breakCompleteTitle", fallback: "Complete"))
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(remainingSeconds == 0 ? .cyan : .secondary)
-                    } else if autoEscalates {
-                        Text(isHovering
-                             ? Loc.t("common.pause", fallback: "Paused")
-                             : "\(remainingSeconds)s")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(Loc.t("status.untilNextReset", fallback: "Whenever you're ready"))
-                            .font(.system(size: 12, design: .rounded))
-                            .foregroundStyle(.secondary)
+                        if kind == .eyeReset2020 {
+                            Text(remainingSeconds > 0
+                                 ? Loc.f("duration.seconds", remainingSeconds, fallback: "\(remainingSeconds)s")
+                                 : Loc.t("tray.breakCompleteTitle", fallback: "Complete"))
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .foregroundStyle(remainingSeconds == 0 ? .cyan : .secondary)
+                        } else if autoEscalates {
+                            Text(isHovering
+                                 ? Loc.t("common.pause", fallback: "Paused")
+                                 : "\(remainingSeconds)s")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(Loc.t("status.untilNextReset", fallback: "Whenever you're ready"))
+                                .font(.system(size: 12, design: .rounded))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
-            }
 
-            // Action buttons
-            HStack(spacing: 8) {
+            // Two-row balanced CTA layout (v1.3.1): full-width primary action + explicit secondary row
+            VStack(spacing: 8) {
                 if kind == .eyeReset2020 {
                     Button(action: onDoneEyeReset) {
                         Label(
@@ -185,55 +250,77 @@ struct FloatingNudgeView: View {
                                 : Loc.t("overview.eyeReset", fallback: "Eyes Rested"),
                             systemImage: "eye.fill"
                         )
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(.cyan)
+
+                    HStack(spacing: 8) {
+                        Button(Loc.t("hud.remindIn5", fallback: "Remind me in 5 min")) {
+                            onSnooze(5)
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.glass)
+
+                        Button(Loc.t("hud.skipBreak", fallback: "Skip this break")) {
+                            onSkip()
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.glass)
+                    }
                 } else {
-                    Button(action: onStartNow) {
-                        Label(Loc.t("common.startNow", fallback: "Start Now"), systemImage: "figure.cooldown")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.orange)
+                    HStack(spacing: 8) {
+                        Button(action: onStartNow) {
+                            Label(Loc.t("hud.startStretch", fallback: "Start stretch"), systemImage: "figure.cooldown")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.orange)
 
-                    Button(Loc.t("hud.snooze5", fallback: "5 min")) {
-                        onSnooze(5)
+                        if let onSwapExercise {
+                            Button(action: onSwapExercise) {
+                                Label(Loc.t("hud.chooseAnother", fallback: "Choose another"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.glass)
+                            .help(Loc.t("tooltip.swap", fallback: "Try a different exercise"))
+                        }
                     }
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .buttonStyle(.glass)
-                    .help("Snooze 5 minutes")
 
-                    Button(Loc.t("hud.snooze15", fallback: "15 min")) {
-                        onSnooze(15)
+                    HStack(spacing: 8) {
+                        Button(Loc.t("hud.remindIn5", fallback: "Remind me in 5 min")) {
+                            onSnooze(5)
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.glass)
+
+                        Button(Loc.t("hud.skipBreak", fallback: "Skip this break")) {
+                            onSkip()
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.glass)
                     }
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .buttonStyle(.glass)
-                    .help("Snooze 15 minutes")
                 }
-
-                Button(Loc.t("common.skip", fallback: "Skip")) {
-                    onSkip()
-                }
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .buttonStyle(.glass)
             }
         }
-        .padding(16)
-        .frame(width: 380)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .onHover { hovering in
-            isHovering = hovering
+    }
+
+    private func collapseHUD() {
+        if reduceMotion {
+            isCollapsed = true
+        } else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                isCollapsed = true
+            }
         }
-        .onAppear {
-            startTimerIfNeeded()
-        }
-        .onDisappear {
-            timer?.invalidate()
-            timer = nil
-        }
+        onCollapsedChanged?(true)
     }
 
     private func startTimerIfNeeded() {
@@ -241,8 +328,8 @@ struct FloatingNudgeView: View {
         guard showsCountdown else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             Task { @MainActor in
-                // Pause auto-escalation countdown while user is hovering to read or click
-                if kind != .eyeReset2020 && isHovering {
+                // Pause auto-escalation countdown while user is hovering or HUD is collapsed
+                if kind != .eyeReset2020 && (isHovering || isCollapsed) {
                     return
                 }
                 if elapsedSeconds < totalWindow {
@@ -253,7 +340,7 @@ struct FloatingNudgeView: View {
     }
 }
 
-#Preview("Micro-Stretch HUD (Calm)") {
+#Preview("Micro-Stretch HUD (Expanded)") {
     let ex = ExerciseLibrary.exercises[0]
     let rec = BreakRecommendation(
         exercise: ex,
@@ -271,6 +358,7 @@ struct FloatingNudgeView: View {
         onStartNow: {},
         onDoneEyeReset: {},
         onSnooze: { _ in },
+        onSwapExercise: {},
         onSkip: {}
     )
     .padding()

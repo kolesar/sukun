@@ -2,9 +2,10 @@ import SukunCore
 import SwiftUI
 
 /// Minimalist, low-cognitive-load vector posture animation tailored to each stretch.
-/// Syncs postural expansion/release with `breathOpenness` when driven by the overlay's breathing pacer,
-/// falls back to a smooth 4.2-second cycle when previewed standalone, and freezes cleanly on a
-/// canonical posture frame when macOS Reduce Motion is enabled.
+/// Renders the shared cross-platform Lottie vector assets (`Resources/Motion/*.json`)
+/// with smooth breath-synced or time-driven playback, horizontal mirroring for bilateral sides,
+/// automatic Reduce Motion freezing at `reducedMotionFrame` (0.55), and graceful fallback to
+/// procedural SwiftUI `Canvas` drawings if any Lottie asset is absent.
 struct ExerciseAnimationView: View {
     let exerciseID: String
     let bodyRegion: BodyRegion
@@ -13,14 +14,26 @@ struct ExerciseAnimationView: View {
     var breathOpenness: Double? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var accumulatedTime: TimeInterval = 0
     @State private var lastTickDate: Date?
 
     var body: some View {
+        let motionAsset = MotionAssetCatalog.shared.asset(for: exerciseID)
+
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused || reduceMotion)) { context in
             let time = reduceMotion ? 0.4 : currentPhaseTime(for: context.date)
             Canvas { ctx, size in
-                drawScene(ctx: &ctx, size: size, time: time)
+                if let motionAsset {
+                    drawLottieAsset(
+                        ctx: &ctx,
+                        size: size,
+                        asset: motionAsset,
+                        time: time
+                    )
+                } else {
+                    drawProceduralScene(ctx: &ctx, size: size, time: time)
+                }
             }
             .onChange(of: context.date) { _, newDate in
                 if isPaused || reduceMotion {
@@ -51,12 +64,184 @@ struct ExerciseAnimationView: View {
         return accumulatedTime
     }
 
+    // MARK: - Shared Lottie Vector Renderer
+
+    private func drawLottieAsset(
+        ctx: inout GraphicsContext,
+        size: CGSize,
+        asset: LoadedMotionAsset,
+        time: TimeInterval
+    ) {
+        let comp = asset.composition
+        guard comp.width > 0, comp.height > 0 else { return }
+
+        // Resolve normalized animation progress (0...1):
+        // - Reduce Motion: pin to the canonical posture apex frame from manifest.json (0.55)
+        // - Breath-synced overlay: map openness (0...1) cleanly across 0 -> reducedMotionFrame
+        // - Standalone preview / walk / eye reset: smooth continuous cycle over the composition duration
+        let normalizedProgress: Double
+        if reduceMotion {
+            normalizedProgress = asset.entry.reducedMotionFrame
+        } else if let breathOpenness,
+                  exerciseID != "eye-20-20-20",
+                  exerciseID != "circulation-walk" {
+            let apex = max(0.35, min(0.85, asset.entry.reducedMotionFrame))
+            normalizedProgress = min(1.0, max(0.0, breathOpenness * apex))
+        } else {
+            let period = max(1.0, comp.durationSeconds)
+            normalizedProgress = (time.truncatingRemainder(dividingBy: period)) / period
+        }
+
+        let frame = comp.frame(forNormalizedProgress: normalizedProgress)
+        let scale = min(size.width / comp.width, size.height / comp.height)
+        let drawWidth = comp.width * scale
+        let drawHeight = comp.height * scale
+        let offsetX = (size.width - drawWidth) * 0.5
+        let offsetY = (size.height - drawHeight) * 0.5
+
+        // Mirror horizontally for left-side phases of asymmetric stretches so guidance matches active side.
+        let shouldMirrorX = activeSide == .left && isBilateralExercise(exerciseID)
+
+        ctx.drawLayer { layerCtx in
+            layerCtx.translateBy(x: offsetX, y: offsetY)
+            layerCtx.scaleBy(x: scale, y: scale)
+            if shouldMirrorX {
+                layerCtx.translateBy(x: comp.width, y: 0)
+                layerCtx.scaleBy(x: -1, y: 1)
+            }
+
+            let contrastBoost: Double = contrast == .increased ? 1.25 : 1.0
+
+            // Sukun motion JSONs are authored in painter's order (index 0 = background, last = foreground accents).
+            for layer in comp.layers {
+                guard !layer.isHidden, layer.type == 4 else { continue }
+                guard frame >= layer.inPoint && frame <= layer.outPoint else { continue }
+
+                let layerOpacity = layer.transform.opacityFactor(at: frame)
+                guard layerOpacity > 0.001 else { continue }
+
+                var subCtx = layerCtx
+                subCtx.concatenate(layer.transform.affineTransform(at: frame))
+                drawShapeItems(
+                    layer.shapes,
+                    in: &subCtx,
+                    frame: frame,
+                    inheritedOpacity: layerOpacity,
+                    contrastBoost: contrastBoost
+                )
+            }
+        }
+    }
+
+    private func isBilateralExercise(_ id: String) -> Bool {
+        switch id {
+        case "lateral-neck-tilt",
+             "wrist-median-glide",
+             "seated-thoracic-twist",
+             "hip-flexor-lunge",
+             "seated-figure-four",
+             "standing-quad-stretch":
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func drawShapeItems(
+        _ items: [LottieShapeItem],
+        in ctx: inout GraphicsContext,
+        frame: Double,
+        inheritedOpacity: Double,
+        contrastBoost: Double
+    ) {
+        // Apply group transform (if present) before evaluating geometry and paints.
+        var groupTransform = CGAffineTransform.identity
+        var groupOpacity = inheritedOpacity
+        for item in items {
+            if case .transform(let tr) = item {
+                groupTransform = tr.affineTransform(at: frame)
+                groupOpacity *= tr.opacityFactor(at: frame)
+            }
+        }
+
+        var localCtx = ctx
+        if !groupTransform.isIdentity {
+            localCtx.concatenate(groupTransform)
+        }
+
+        var geometryPaths: [Path] = []
+        var fills: [LottieFill] = []
+        var strokes: [LottieStroke] = []
+
+        for item in items {
+            switch item {
+            case .group(let nested):
+                drawShapeItems(
+                    nested,
+                    in: &localCtx,
+                    frame: frame,
+                    inheritedOpacity: groupOpacity,
+                    contrastBoost: contrastBoost
+                )
+            case .path(let bezier):
+                geometryPaths.append(Path(bezier.makeCGPath()))
+            case .ellipse(let position, let size):
+                let p = position.point(at: frame)
+                let s = size.point(at: frame)
+                let rect = CGRect(x: p.x - s.x * 0.5, y: p.y - s.y * 0.5, width: s.x, height: s.y)
+                geometryPaths.append(Path(ellipseIn: rect))
+            case .rect(let position, let size, let cornerRadius):
+                let p = position.point(at: frame)
+                let s = size.point(at: frame)
+                let r = min(min(s.x, s.y) * 0.5, max(0, CGFloat(cornerRadius.scalar(at: frame))))
+                let rect = CGRect(x: p.x - s.x * 0.5, y: p.y - s.y * 0.5, width: s.x, height: s.y)
+                geometryPaths.append(Path(roundedRect: rect, cornerRadius: r))
+            case .fill(let fill):
+                fills.append(fill)
+            case .stroke(let stroke):
+                strokes.append(stroke)
+            case .transform, .unsupported:
+                break
+            }
+        }
+
+        guard !geometryPaths.isEmpty else { return }
+
+        for fill in fills {
+            let rgba = fill.resolvedColor(at: frame, inheritedOpacity: groupOpacity)
+            let boostedAlpha = min(1.0, rgba.a * contrastBoost)
+            guard boostedAlpha > 0.001 else { continue }
+            let color = Color(.sRGB, red: rgba.r, green: rgba.g, blue: rgba.b, opacity: boostedAlpha)
+            for path in geometryPaths {
+                localCtx.fill(path, with: .color(color))
+            }
+        }
+
+        for stroke in strokes {
+            let rgba = stroke.resolvedColor(at: frame, inheritedOpacity: groupOpacity)
+            let boostedAlpha = min(1.0, rgba.a * contrastBoost)
+            let width = max(0.5, CGFloat(stroke.width.scalar(at: frame, defaultValue: 2.0)))
+            guard boostedAlpha > 0.001 else { continue }
+            let color = Color(.sRGB, red: rgba.r, green: rgba.g, blue: rgba.b, opacity: boostedAlpha)
+            let style = StrokeStyle(
+                lineWidth: contrast == .increased ? width * 1.15 : width,
+                lineCap: stroke.cgLineCap,
+                lineJoin: stroke.cgLineJoin
+            )
+            for path in geometryPaths {
+                localCtx.stroke(path, with: .color(color), style: style)
+            }
+        }
+    }
+
+    // MARK: - Procedural Fallback Renderer
+
     /// Smooth 0 -> 1 -> 0 oscillation over a calm 4.2-second cycle (fallback when not breath-synced).
     private func wave(time: TimeInterval, period: Double = 4.2) -> Double {
         0.5 - 0.5 * cos(2.0 * .pi * time / period)
     }
 
-    private func drawScene(ctx: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+    private func drawProceduralScene(ctx: inout GraphicsContext, size: CGSize, time: TimeInterval) {
         let w = size.width
         let h = size.height
         let cx = w * 0.5
@@ -65,7 +250,6 @@ struct ExerciseAnimationView: View {
         let subtleColor = Color.white.opacity(0.32)
         let accent = Color.orange
 
-        // Render a static canonical posture frame when Reduce Motion is active
         let p = reduceMotion ? 0.55 : (breathOpenness ?? wave(time: time))
 
         switch exerciseID {
@@ -181,7 +365,7 @@ struct ExerciseAnimationView: View {
         ctx.stroke(head, with: .color(color), style: strokeStyle(width: lineWidth))
     }
 
-    // MARK: - Specific Exercise Figures
+    // MARK: - Specific Exercise Figures (Procedural Fallback)
 
     private func drawChinTuck(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, scale s: CGFloat, p: Double, stroke: Color, subtle: Color, accent: Color) {
         let glide = CGFloat(1.0 - p) * 14 * s - 4 * s

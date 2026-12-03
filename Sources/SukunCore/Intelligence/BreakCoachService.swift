@@ -111,12 +111,25 @@ public struct CoachActionHandlers: Sendable {
 
 public enum CoachAvailabilityState: Equatable, Sendable {
     case available
+    case localOpenAI(provider: String, model: String)
     case unavailable(String)
+
+    public var isAIReady: Bool {
+        switch self {
+        case .available, .localOpenAI: return true
+        case .unavailable: return false
+        }
+    }
 
     public var label: String {
         switch self {
-        case .available: return "On-Device AI Ready"
-        case .unavailable(let reason): return reason
+        case .available:
+            return Loc.t("coach.statusAppleReady", fallback: "Apple Intelligence Ready")
+        case .localOpenAI(let provider, let model):
+            return Loc.f("coach.statusLocalReady", "\(provider) · \(model)", fallback: "Local AI Ready (\(provider) · \(model))")
+        case .unavailable(let reason):
+            let guided = Loc.t("coach.statusGuidedFallback", fallback: "Guided Coach (deterministic fallback)")
+            return reason.isEmpty ? guided : "\(guided) — \(reason)"
         }
     }
 }
@@ -331,11 +344,14 @@ public final class BreakCoachService {
     private var lastPrewarmedAt: Date?
 
     private let handlersRelay = CoachHandlersRelay()
+    private let localAIClient: LocalAICoachClient
     private var coachChatSession: LanguageModelSession?
     private var coachTurnCount: Int = 0
     private let maxTurnsBeforeReset = 8
 
-    public init() {}
+    public init(localAIClient: LocalAICoachClient = LocalAICoachClient()) {
+        self.localAIClient = localAIClient
+    }
 
     public func availabilityState() -> CoachAvailabilityState {
         let model = SystemLanguageModel.default
@@ -354,6 +370,44 @@ public final class BreakCoachService {
         case .unavailable:
             return .unavailable("On-device model currently unavailable")
         }
+    }
+
+    /// Resolves the active coach backend honoring `config.mode`:
+    /// Apple Intelligence → Local OpenAI-compatible (127.0.0.1) → Guided Coach fallback.
+    public func resolvedAvailability(
+        config: LocalAICoachConfig,
+        forceRefresh: Bool = false
+    ) async -> CoachAvailabilityState {
+        switch config.mode {
+        case .guidedOnly:
+            return .unavailable("")
+
+        case .appleIntelligenceOnly:
+            return availabilityState()
+
+        case .localOpenAIOnly:
+            if let server = await localAIClient.discover(config: config, forceRefresh: forceRefresh) {
+                return .localOpenAI(provider: server.providerName, model: server.modelID)
+            }
+            return .unavailable(
+                Loc.t("coach.localNotFound", fallback: "No local Ollama or LM Studio server detected on 127.0.0.1")
+            )
+
+        case .auto:
+            let apple = availabilityState()
+            if case .available = apple {
+                return .available
+            }
+            if let server = await localAIClient.discover(config: config, forceRefresh: forceRefresh) {
+                return .localOpenAI(provider: server.providerName, model: server.modelID)
+            }
+            return apple
+        }
+    }
+
+    /// Explicitly probes loopback / custom OpenAI-compatible endpoints, bypassing the 30s cache.
+    public func detectLocalAI(config: LocalAICoachConfig) async -> LocalAIDiscoveredServer? {
+        await localAIClient.discover(config: config, forceRefresh: true)
     }
 
     /// Retains and prewarms a reusable single-turn recommendation session with the static exercise catalog prefix.
@@ -471,12 +525,24 @@ public final class BreakCoachService {
 
     public func recommendBreak(
         context: BreakCoachContext,
-        useAI: Bool
+        useAI: Bool,
+        localAIConfig: LocalAICoachConfig = LocalAICoachConfig()
     ) async -> BreakRecommendation {
         let sittingMinutes = Int(context.stats.continuousSittingSeconds / 60)
         let fallback = instantRecommendation(context: context)
 
-        guard useAI, context.kind != .eyeReset2020, case .available = availabilityState() else {
+        guard useAI, context.kind != .eyeReset2020, localAIConfig.mode != .guidedOnly else {
+            return fallback
+        }
+
+        let appleAllowed = localAIConfig.mode == .auto || localAIConfig.mode == .appleIntelligenceOnly
+        let appleReady = appleAllowed && availabilityState() == .available
+        let localAllowed = localAIConfig.mode == .auto || localAIConfig.mode == .localOpenAIOnly
+        var discoveredLocalServer: LocalAIDiscoveredServer?
+        if !appleReady && localAllowed {
+            discoveredLocalServer = await localAIClient.discover(config: localAIConfig)
+        }
+        guard appleReady || discoveredLocalServer != nil else {
             return fallback
         }
 
@@ -559,46 +625,91 @@ public final class BreakCoachService {
         User focus note: \(noteText.isEmpty ? "none" : noteText)
         """
 
-        // Consume retained prewarmed session if ready, then immediately spin up a fresh prewarmed one for next time.
-        let session: LanguageModelSession
-        if let prewarmed = prewarmedRecommendationSession {
-            session = prewarmed
-            prewarmedRecommendationSession = nil
-        } else {
-            session = LanguageModelSession(
-                model: .default,
-                instructions: Self.recommendationInstructions
-            )
-        }
-        defer {
-            lastPrewarmedAt = nil
-            prewarmSessionIfNeeded()
+        if appleReady {
+            // Consume retained prewarmed session if ready, then immediately spin up a fresh prewarmed one for next time.
+            let session: LanguageModelSession
+            if let prewarmed = prewarmedRecommendationSession {
+                session = prewarmed
+                prewarmedRecommendationSession = nil
+            } else {
+                session = LanguageModelSession(
+                    model: .default,
+                    instructions: Self.recommendationInstructions
+                )
+            }
+            defer {
+                lastPrewarmedAt = nil
+                prewarmSessionIfNeeded()
+            }
+
+            do {
+                let response = try await session.respond(
+                    to: Prompt(fullPrompt),
+                    generating: GeneratedBreakPrescription.self,
+                    options: GenerationOptions(temperature: 0.4)
+                )
+                let picked: Exercise
+                if candidateIDs.contains(response.content.exerciseId),
+                   let valid = ExerciseLibrary.exercise(withID: response.content.exerciseId) {
+                    picked = valid
+                } else {
+                    picked = fallback.exercise
+                }
+                let matchedFact = HealthFactLibrary.fact(for: picked.bodyRegion)
+                return BreakRecommendation(
+                    exercise: picked,
+                    fact: matchedFact,
+                    coachingNote: response.content.coachingNote,
+                    focusCue: response.content.focusCue,
+                    generatedByAI: true
+                )
+            } catch {
+                // Fall through to local OpenAI-compatible fallback if permitted.
+            }
         }
 
-        do {
-            let response = try await session.respond(
-                to: Prompt(fullPrompt),
-                generating: GeneratedBreakPrescription.self,
-                options: GenerationOptions(temperature: 0.4)
-            )
-            let picked: Exercise
-            if candidateIDs.contains(response.content.exerciseId),
-               let valid = ExerciseLibrary.exercise(withID: response.content.exerciseId) {
-                picked = valid
+        if localAllowed {
+            let server: LocalAIDiscoveredServer?
+            if let existing = discoveredLocalServer {
+                server = existing
             } else {
-                picked = fallback.exercise
+                server = await localAIClient.discover(config: localAIConfig)
             }
-            let matchedFact = HealthFactLibrary.fact(for: picked.bodyRegion)
-            return BreakRecommendation(
-                exercise: picked,
-                fact: matchedFact,
-                coachingNote: response.content.coachingNote,
-                focusCue: response.content.focusCue,
-                generatedByAI: true
-            )
-        } catch {
-            return fallback
+            if let server {
+                let jsonPrompt = """
+                \(fullPrompt)
+
+                Respond ONLY with a single JSON object (no extra text):
+                {"exerciseId":"<id from Verified Catalog>","coachingNote":"<under 20 words>","focusCue":"<under 12 words>"}
+                """
+                if let rawReply = await localAIClient.chatCompletion(
+                    server: server,
+                    systemPrompt: Self.recommendationInstructions,
+                    userPrompt: jsonPrompt,
+                    temperature: 0.35,
+                    maxTokens: 160
+                ),
+                   let parsed = LocalAICoachClient.parseBreakPrescriptionJSON(rawReply) {
+                    let picked: Exercise
+                    if candidateIDs.contains(parsed.exerciseId),
+                       let valid = ExerciseLibrary.exercise(withID: parsed.exerciseId) {
+                        picked = valid
+                    } else {
+                        picked = fallback.exercise
+                    }
+                    let matchedFact = HealthFactLibrary.fact(for: picked.bodyRegion)
+                    return BreakRecommendation(
+                        exercise: picked,
+                        fact: matchedFact,
+                        coachingNote: parsed.coachingNote,
+                        focusCue: parsed.focusCue,
+                        generatedByAI: true
+                    )
+                }
+            }
         }
+
+        return fallback
     }
 
     /// Classifies up to 12 uncached calendar events in a SINGLE batched on-device structured inference call.
@@ -667,7 +778,8 @@ public final class BreakCoachService {
         stats: DailyErgonomicStats,
         adaptation: AdaptationProfile = AdaptationProfile(),
         history: ErgonomicHistory? = nil,
-        useAI: Bool
+        useAI: Bool,
+        localAIConfig: LocalAICoachConfig = LocalAICoachConfig()
     ) async -> String {
         let activeHours = String(format: "%.1f", stats.activeDeskSecondsToday / 3600.0)
         let activeDays7 = history?.activeMovementDays(inLast: 7)
@@ -685,7 +797,7 @@ public final class BreakCoachService {
             fallback = "\(stats.stretchesCompleted) stretches, \(stats.eyeResetsCompleted) eye resets, and \(stats.naturalBreaksCredited) natural away breaks across \(activeHours)h of active desk time."
         }
 
-        guard useAI, case .available = availabilityState() else {
+        guard useAI, localAIConfig.mode != .guidedOnly else {
             return fallback
         }
 
@@ -703,29 +815,52 @@ public final class BreakCoachService {
         \(weeklyContext)
         Never mention streaks or guilt. Celebrate steady rhythm.
         """
+        let systemPrompt = "You are a warm, calm, anti-guilt wellness coach. Keep responses brief and grounded strictly in the provided numbers."
 
-        do {
-            let session = LanguageModelSession(
-                model: .default,
-                instructions: "You are a warm, calm, anti-guilt wellness coach. Keep responses brief and grounded strictly in the provided numbers."
-            )
-            let response = try await session.respond(to: prompt)
-            let text = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? fallback : text
-        } catch {
-            return fallback
+        let appleAllowed = localAIConfig.mode == .auto || localAIConfig.mode == .appleIntelligenceOnly
+        if appleAllowed, case .available = availabilityState() {
+            do {
+                let session = LanguageModelSession(
+                    model: .default,
+                    instructions: systemPrompt
+                )
+                let response = try await session.respond(to: prompt)
+                let text = response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    return text
+                }
+            } catch {
+                // Fall through to local OpenAI or Guided fallback.
+            }
         }
+
+        let localAllowed = localAIConfig.mode == .auto || localAIConfig.mode == .localOpenAIOnly
+        if localAllowed, let server = await localAIClient.discover(config: localAIConfig) {
+            if let text = await localAIClient.chatCompletion(
+                server: server,
+                systemPrompt: systemPrompt,
+                userPrompt: prompt,
+                temperature: 0.35,
+                maxTokens: 90
+            ), !text.isEmpty {
+                return text
+            }
+        }
+
+        return fallback
     }
 
     /// Non-streaming convenience wrapper around `askCoachStreaming`.
     public func askCoach(
         question: String,
         useAI: Bool,
+        localAIConfig: LocalAICoachConfig = LocalAICoachConfig(),
         handlers: CoachActionHandlers
     ) async -> String {
         await askCoachStreaming(
             question: question,
             useAI: useAI,
+            localAIConfig: localAIConfig,
             handlers: handlers,
             onPartialReply: { _ in }
         )
@@ -733,10 +868,11 @@ public final class BreakCoachService {
 
     /// Multi-turn conversational Coach with retained `LanguageModelSession` transcript,
     /// live `streamResponse` token updates, tool calling (schedule, stats, prayer, focus note, pause, start stretch),
-    /// and deterministic offline fallback.
+    /// optional local OpenAI-compatible fallback, and deterministic offline Guided Coach fallback.
     public func askCoachStreaming(
         question: String,
         useAI: Bool,
+        localAIConfig: LocalAICoachConfig = LocalAICoachConfig(),
         handlers: CoachActionHandlers,
         onPartialReply: @MainActor (String) -> Void
     ) async -> String {
@@ -749,7 +885,8 @@ public final class BreakCoachService {
 
         await handlersRelay.update(handlers)
 
-        if useAI, case .available = availabilityState() {
+        let appleAllowed = localAIConfig.mode == .auto || localAIConfig.mode == .appleIntelligenceOnly
+        if useAI, appleAllowed, case .available = availabilityState() {
             if coachChatSession == nil || coachTurnCount >= maxTurnsBeforeReset {
                 coachChatSession = makeCoachChatSession()
                 coachTurnCount = 0
@@ -781,9 +918,58 @@ public final class BreakCoachService {
             }
         }
 
+        let localAllowed = localAIConfig.mode == .auto || localAIConfig.mode == .localOpenAIOnly
+        if useAI, localAllowed, let server = await localAIClient.discover(config: localAIConfig) {
+            // Execute deterministic action commands (pause/focus note/start stretch) immediately if requested,
+            // otherwise ground the local LLM reply in live schedule, stats, and prayer context.
+            if let directActionReply = await tryDirectActionFallback(question: trimmed, handlers: handlers) {
+                onPartialReply(directActionReply)
+                return directActionReply
+            }
+
+            let schedule = await handlers.scheduleSummary()
+            let stats = await handlers.statsSummary()
+            let prayer = await handlers.prayerSummary()
+            let groundedPrompt = """
+            Live local context:
+            - Schedule: \(schedule)
+            - Ergonomic stats: \(stats)
+            - Prayer times: \(prayer)
+
+            User question: \(trimmed)
+            """
+            let systemPrompt = "You are Sukun's calm, anti-guilt macOS ergonomics and Prayer First coach. Answer in 1–2 concise sentences under 45 words grounded strictly in the provided local context."
+            if let reply = await localAIClient.chatCompletion(
+                server: server,
+                systemPrompt: systemPrompt,
+                userPrompt: groundedPrompt,
+                temperature: 0.3,
+                maxTokens: 120
+            ) {
+                onPartialReply(reply)
+                return reply
+            }
+        }
+
         let fallback = await deterministicCoachFallback(question: trimmed, handlers: handlers)
         onPartialReply(fallback)
         return fallback
+    }
+
+    private func tryDirectActionFallback(
+        question: String,
+        handlers: CoachActionHandlers
+    ) async -> String? {
+        let lower = question.lowercased()
+        if lower.contains("pause") || lower.contains("busy") || lower.contains("deep focus") || lower.contains("mute") {
+            let mins = extractMinutes(from: lower) ?? 60
+            return await handlers.pauseMinutes(mins)
+        }
+        let wantsActionNow = lower.contains("stretch") || lower.contains("relief") || lower.contains("start") || lower.contains("reset") || lower.contains("now")
+        if wantsActionNow, let region = detectBodyRegion(in: lower) {
+            return await handlers.startStretchForRegion(region)
+        }
+        return nil
     }
 
     private func makeCoachChatSession() -> LanguageModelSession {

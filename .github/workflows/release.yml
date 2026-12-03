@@ -77,6 +77,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
           test -d "$APP_BUNDLE/Contents/Resources/Sukun_SukunCore.bundle"
           find "$APP_BUNDLE/Contents/Resources/Sukun_SukunCore.bundle" -name "strings.en.json" | grep -q "strings.en.json"
+          find "$APP_BUNDLE/Contents/Resources/Sukun_SukunCore.bundle" -name "manifest.json" | grep -q "manifest.json"
+          find "$APP_BUNDLE/Contents/Resources/Sukun_SukunCore.bundle" -name "chin-tucks.json" | grep -q "chin-tucks.json"
           rm -rf "$SMOKE_DIR"
 
       - name: Publish GitHub Release (binary + sha256 first, then latest.json)

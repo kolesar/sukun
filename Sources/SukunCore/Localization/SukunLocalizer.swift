@@ -113,19 +113,38 @@ public enum AppLanguages {
 
 // MARK: - Runtime Localizer
 
-/// Thread-safe, bundle-backed JSON localization store with deterministic English fallback (SRP + SSOT).
+/// Thread-safe, bundle-backed JSON localization store with optional community locale overrides
+/// (`~/Library/Application Support/Sukun/locales/strings.<code>.json`) and deterministic English fallback.
 public final class SukunLocalizer: @unchecked Sendable {
     public static let shared = SukunLocalizer()
 
+    /// Default per-user community locale override directory on macOS.
+    public static var defaultUserCatalogDirectory: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport
+            .appendingPathComponent("Sukun", isDirectory: true)
+            .appendingPathComponent("locales", isDirectory: true)
+    }
+
     private let lock = NSLock()
     private let bundle: Bundle
+    public let userCatalogDirectory: URL?
     private var catalogs: [String: [String: String]] = [:]
     private var activeCode: String = AppLanguages.defaultCode
 
-    public init(bundle: Bundle? = nil) {
+    public init(
+        bundle: Bundle? = nil,
+        userCatalogDirectory: URL? = SukunLocalizer.defaultUserCatalogDirectory
+    ) {
         let resolvedBundle = bundle ?? Self.resolveResourceBundle()
         self.bundle = resolvedBundle
-        self.catalogs[AppLanguages.defaultCode] = Self.loadCatalog(code: AppLanguages.defaultCode, bundle: resolvedBundle)
+        self.userCatalogDirectory = userCatalogDirectory
+        self.catalogs[AppLanguages.defaultCode] = Self.loadCatalog(
+            code: AppLanguages.defaultCode,
+            bundle: resolvedBundle,
+            userCatalogDirectory: userCatalogDirectory
+        )
     }
 
     /// Locates `Sukun_SukunCore.bundle` safely across standalone macOS `.app` bundles,
@@ -194,10 +213,33 @@ public final class SukunLocalizer: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if catalogs[resolved] == nil {
-            catalogs[resolved] = Self.loadCatalog(code: resolved, bundle: bundle)
+            catalogs[resolved] = Self.loadCatalog(
+                code: resolved,
+                bundle: bundle,
+                userCatalogDirectory: userCatalogDirectory
+            )
         }
         activeCode = resolved
         return resolved
+    }
+
+    /// Clears cached catalogs and reloads English + active language from bundle and user override directory.
+    public func reloadCatalogs() {
+        lock.lock()
+        defer { lock.unlock() }
+        catalogs.removeAll(keepingCapacity: true)
+        catalogs[AppLanguages.defaultCode] = Self.loadCatalog(
+            code: AppLanguages.defaultCode,
+            bundle: bundle,
+            userCatalogDirectory: userCatalogDirectory
+        )
+        if activeCode != AppLanguages.defaultCode {
+            catalogs[activeCode] = Self.loadCatalog(
+                code: activeCode,
+                bundle: bundle,
+                userCatalogDirectory: userCatalogDirectory
+            )
+        }
     }
 
     /// Loads and returns the raw dictionary for a specific language code (useful for QA parity tests).
@@ -208,7 +250,11 @@ public final class SukunLocalizer: @unchecked Sendable {
         if let existing = catalogs[resolved] {
             return existing
         }
-        let loaded = Self.loadCatalog(code: resolved, bundle: bundle)
+        let loaded = Self.loadCatalog(
+            code: resolved,
+            bundle: bundle,
+            userCatalogDirectory: userCatalogDirectory
+        )
         catalogs[resolved] = loaded
         return loaded
     }
@@ -259,9 +305,32 @@ public final class SukunLocalizer: @unchecked Sendable {
         return output
     }
 
-    // MARK: - Private Bundle Loader
+    // MARK: - Private Bundle & Override Loader
 
-    private static func loadCatalog(code: String, bundle: Bundle) -> [String: String] {
+    private static func loadCatalog(
+        code: String,
+        bundle: Bundle,
+        userCatalogDirectory: URL?
+    ) -> [String: String] {
+        var merged = loadBundledCatalog(code: code, bundle: bundle)
+
+        // Layer optional community/user override file `strings.<code>.json` if present and valid JSON.
+        // Malformed files or empty values are safely ignored so the UI never breaks.
+        if let userCatalogDirectory {
+            let overrideURL = userCatalogDirectory.appendingPathComponent("strings.\(code).json")
+            if FileManager.default.fileExists(atPath: overrideURL.path),
+               let data = try? Data(contentsOf: overrideURL),
+               let overrides = try? JSONDecoder().decode([String: String].self, from: data) {
+                for (key, value) in overrides where !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    merged[key] = value
+                }
+            }
+        }
+
+        return merged
+    }
+
+    private static func loadBundledCatalog(code: String, bundle: Bundle) -> [String: String] {
         let filename = "strings.\(code)"
         let fileWithExt = "\(filename).json"
         let bundleRoot = bundle.bundleURL

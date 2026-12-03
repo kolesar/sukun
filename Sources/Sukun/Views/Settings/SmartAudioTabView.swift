@@ -147,8 +147,73 @@ struct SmartAudioTabView: View {
         SukunCard {
             SukunEyebrow(text: loc.t("sound.adaptiveEyebrow", fallback: "ADAPTIVE & ON-DEVICE INTELLIGENCE"))
 
-            Toggle("Use Apple FoundationModels Break Coach", isOn: coordinator.binding(\.useOnDeviceCoach))
+            Toggle("Use AI Break Coach (Apple Intelligence / Local AI)", isOn: coordinator.binding(\.useOnDeviceCoach))
                 .font(SukunType.body)
+
+            if coordinator.preferences.useOnDeviceCoach {
+                SukunSettingRow(
+                    title: loc.t("coach.providerMode", fallback: "Coach engine")
+                ) {
+                    Picker("", selection: coordinator.binding(\.localAICoachMode)) {
+                        ForEach(LocalAICoachMode.allCases, id: \.self) { mode in
+                            Text(loc.t(mode.localizationKey, fallback: mode.displayName)).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(minWidth: 210, maxWidth: 290)
+                }
+
+                if coordinator.preferences.localAICoachMode == .auto
+                    || coordinator.preferences.localAICoachMode == .localOpenAIOnly {
+                    VStack(alignment: .leading, spacing: SukunSpace.xs) {
+                        HStack(spacing: SukunSpace.sm) {
+                            TextField(
+                                "\(loc.t("coach.endpointLabel", fallback: "Local endpoint URL")) (http://127.0.0.1:11434/v1)",
+                                text: coordinator.binding(\.localAIEndpointURL)
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .font(SukunType.callout)
+
+                            Button {
+                                Task { await coordinator.detectLocalAICoach() }
+                            } label: {
+                                if coordinator.isDetectingLocalAI {
+                                    HStack(spacing: 5) {
+                                        ProgressView().controlSize(.small)
+                                        Text(loc.t("coach.detecting", fallback: "Detecting…"))
+                                    }
+                                } else {
+                                    Text(loc.t("coach.detectLocal", fallback: "Detect local AI"))
+                                }
+                            }
+                            .font(SukunType.captionMedium)
+                            .buttonStyle(.bordered)
+                            .disabled(coordinator.isDetectingLocalAI)
+                        }
+
+                        TextField(
+                            loc.t("coach.modelLabel", fallback: "Preferred model (optional)"),
+                            text: coordinator.binding(\.localAIModelName)
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .font(SukunType.callout)
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                SukunStatusDot(
+                    color: coordinator.coachAvailability.isAIReady ? .green : .secondary,
+                    size: 7,
+                    pulse: false
+                )
+                Text(coordinator.coachAvailability.label)
+                    .font(SukunType.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SukunDivider()
 
             Toggle(loc.t("calendars.preMeeting", fallback: "Pre-meeting breaks"), isOn: coordinator.binding(\.proactivePreMeetingBreaks))
                 .font(SukunType.body)
@@ -158,10 +223,6 @@ struct SmartAudioTabView: View {
 
             Toggle("Target stretches to active work app", isOn: coordinator.binding(\.useFrontmostAppContext))
                 .font(SukunType.body)
-
-            Text("Status: \(coordinator.coachAvailability.label)")
-                .font(SukunType.caption)
-                .foregroundStyle(.secondary)
 
             if coordinator.preferences.useFrontmostAppContext {
                 let appLabel = coordinator.currentWorkContext.appName.map {

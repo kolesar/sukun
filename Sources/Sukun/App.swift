@@ -20,6 +20,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+
+        if let uiTestOutputDir = SukunUITestRunner.parseOutputDirectory(arguments: CommandLine.arguments) {
+            Task { @MainActor in
+                let exitCode = await SukunUITestRunner.run(outputDirectory: uiTestOutputDir)
+                exit(exitCode)
+            }
+            return
+        }
+
         setupMainMenu()
 
         coordinator = AppCoordinator()

@@ -773,6 +773,14 @@ public struct ResolvedPrayerEntry: Identifiable, Equatable, Sendable {
     public var isCustomized: Bool {
         ruleApplied.mode != .standard
     }
+
+    /// Fraction (`0.0...1.0`) of the official prayer window (`officialStart...windowEnd`) elapsed at `now`.
+    public func windowElapsedProgress(at now: Date) -> Double {
+        let total = windowEnd.timeIntervalSince(officialStart)
+        guard total > 0 else { return 0 }
+        let elapsed = now.timeIntervalSince(officialStart)
+        return min(1.0, max(0.0, elapsed / total))
+    }
 }
 
 /// Complete resolved schedule for one calendar day.
@@ -835,6 +843,26 @@ public struct PrayerStatusSnapshot: Equatable, Sendable {
     }
 
     public static let empty = PrayerStatusSnapshot()
+
+    /// True when Prayer First is enabled and an uncompleted obligatory prayer is either
+    /// currently in its active window or imminent within the user's pre-prayer alert window.
+    public func isPrayerReadyForStatusIcon(preferences: PrayerPreferences) -> Bool {
+        guard preferences.isEnabled else { return false }
+        if let active = currentWindow,
+           active.prayer.isObligatoryPrayer,
+           !completedPrayersToday.contains(active.prayer) {
+            return true
+        }
+        if let upcoming = nextPrayer,
+           upcoming.prayer.isObligatoryPrayer,
+           !completedPrayersToday.contains(upcoming.prayer),
+           let until = timeUntilNextPrayer,
+           until >= 0,
+           until <= TimeInterval(max(1, preferences.prePrayerReminderMinutes) * 60) {
+            return true
+        }
+        return false
+    }
 }
 
 // MARK: - Prayer Notification Types

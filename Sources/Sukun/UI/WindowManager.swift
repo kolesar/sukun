@@ -86,6 +86,10 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     private var nudgePanel: NudgePanel?
     private var prayerNudgePanel: NudgePanel?
+    private var isNudgeCollapsed: Bool = false
+    private var isPrayerCollapsed: Bool = false
+    private var nudgeExpandedSize: NSSize = NSSize(width: FloatingNudgeView.expandedWidth, height: 184)
+    private var prayerExpandedSize: NSSize = NSSize(width: PrayerNudgeView.expandedWidth, height: 196)
     private var overlayWindows: [NSWindow] = []
     private weak var interactiveOverlayWindow: OverlayWindow?
     private var currentOverlayRecommendation: BreakRecommendation?
@@ -357,6 +361,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private enum StatusIconStyle: Hashable {
         case active
         case breakReady
+        case prayerReady
         case paused
         case away
         case offDuty
@@ -367,6 +372,8 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
                 return "figure.walk"
             case .breakReady:
                 return "figure.cooldown"
+            case .prayerReady:
+                return "moon.stars.fill"
             case .away:
                 return "figure.walk.arrival"
             case .offDuty:
@@ -376,7 +383,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
         var baseAlpha: CGFloat {
             switch self {
-            case .active, .breakReady:
+            case .active, .breakReady, .prayerReady:
                 return 1.0
             case .paused:
                 return 0.68
@@ -388,7 +395,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         }
 
         var hasBadge: Bool {
-            self == .paused || self == .breakReady
+            self == .paused || self == .breakReady || self == .prayerReady
         }
     }
 
@@ -398,7 +405,9 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         prayerStatus: PrayerStatusSnapshot
     ) {
         guard let button = statusItem?.button else { return }
-        let style = statusIconStyle(for: mode)
+        let isPrayerReady = prayerNudgePanel != nil
+            || prayerStatus.isPrayerReadyForStatusIcon(preferences: coordinator.preferences.prayer)
+        let style = statusIconStyle(for: mode, isPrayerReady: isPrayerReady)
         if style != currentStatusIconStyle {
             currentStatusIconStyle = style
             button.image = statusIconImage(for: style)
@@ -421,10 +430,10 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         }
     }
 
-    private func statusIconStyle(for mode: ActivityMode) -> StatusIconStyle {
+    private func statusIconStyle(for mode: ActivityMode, isPrayerReady: Bool) -> StatusIconStyle {
         switch mode {
         case .working:
-            return .active
+            return isPrayerReady ? .prayerReady : .active
         case .nudgePending, .waitingForTypingLull, .inBreak:
             return .breakReady
         case .deferredInMeeting, .offDuty(.pausedByUser):
@@ -498,7 +507,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
                 NSBezierPath(roundedRect: leftBar, xRadius: 0.5, yRadius: 0.5).fill()
                 NSBezierPath(roundedRect: rightBar, xRadius: 0.5, yRadius: 0.5).fill()
 
-            case .breakReady:
+            case .breakReady, .prayerReady:
                 let dotSize: CGFloat = 4.0
                 let dotX: CGFloat = 13.0
                 let dotY: CGFloat = 2.0
@@ -528,12 +537,13 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         return image
     }
 
-    // MARK: - Floating Nudge HUDs (DRY Builder)
+    // MARK: - Floating Nudge HUDs (Collapsible Two-State Ambient Panels)
 
     func showNudgeHUD(kind: BreakKind, recommendation: BreakRecommendation, reason: String) {
         dismissNudgeHUD()
         guard overlayWindows.isEmpty else { return }
 
+        isNudgeCollapsed = false
         let view = FloatingNudgeView(
             kind: kind,
             recommendation: recommendation,
@@ -550,49 +560,138 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
             onSnooze: { [weak self] mins in
                 self?.coordinator.snooze(minutes: mins)
             },
+            onSwapExercise: kind == .eyeReset2020 ? nil : { [weak self] in
+                self?.coordinator.swapHUDExercise(
+                    currentExerciseID: recommendation.exercise.id,
+                    kind: kind,
+                    reason: reason
+                )
+            },
             onSkip: { [weak self] in
                 self?.coordinator.skipPendingBreak(kind: kind)
+            },
+            onCollapsedChanged: { [weak self] collapsed in
+                self?.isNudgeCollapsed = collapsed
+                self?.repositionFloatingHUDs(animated: true)
             }
         )
         .environment(\.layoutDirection, coordinator.localization.layoutDirection)
 
-        nudgePanel = makeFloatingPanel(rootView: view, width: 380, minHeight: 168, bottomAnchorY: nil)
+        let built = makeFloatingPanel(
+            rootView: view,
+            width: FloatingNudgeView.expandedWidth,
+            minHeight: 180,
+            bottomAnchorY: nil
+        )
+        nudgeExpandedSize = built.expandedSize
+        nudgePanel = built.panel
+        repositionFloatingHUDs(animated: false)
     }
 
     func dismissNudgeHUD() {
         nudgePanel?.close()
         nudgePanel = nil
+        isNudgeCollapsed = false
+        repositionFloatingHUDs(animated: true)
     }
 
     func showPrayerHUD(event: PrayerNotificationEvent) {
         dismissPrayerHUD()
 
+        isPrayerCollapsed = false
         let view = PrayerNudgeView(
             event: event,
             timeZone: coordinator.preferences.prayer.effectiveTimeZone,
             onMarkPrayed: { [weak self] in
                 self?.coordinator.markPrayerCompleted(event.prayer)
             },
-            onPauseStretches15m: { [weak self] in
-                self?.coordinator.pauseFor(minutes: 15)
-                self?.dismissPrayerHUD()
-            },
-            onSnooze5m: { [weak self] in
-                self?.coordinator.snoozePrayer(event.prayer, minutes: 5)
+            onRemindIn15m: { [weak self] in
+                self?.coordinator.snoozePrayer(event.prayer, minutes: 15)
             },
             onDismiss: { [weak self] in
                 self?.dismissPrayerHUD()
+            },
+            onCollapsedChanged: { [weak self] collapsed in
+                self?.isPrayerCollapsed = collapsed
+                self?.repositionFloatingHUDs(animated: true)
             }
         )
         .environment(\.layoutDirection, coordinator.localization.layoutDirection)
 
         let stackedBottomY = nudgePanel.map { $0.frame.maxY + 12 }
-        prayerNudgePanel = makeFloatingPanel(rootView: view, width: 392, minHeight: 176, bottomAnchorY: stackedBottomY)
+        let built = makeFloatingPanel(
+            rootView: view,
+            width: PrayerNudgeView.expandedWidth,
+            minHeight: 192,
+            bottomAnchorY: stackedBottomY
+        )
+        prayerExpandedSize = built.expandedSize
+        prayerNudgePanel = built.panel
+        repositionFloatingHUDs(animated: false)
     }
 
     func dismissPrayerHUD() {
         prayerNudgePanel?.close()
         prayerNudgePanel = nil
+        isPrayerCollapsed = false
+    }
+
+    /// Re-computes bottom-right corner frames for both Stretch/Eye and Prayer HUDs whenever
+    /// either panel collapses to its 64×64 ambient token, expands back, or is dismissed.
+    private func repositionFloatingHUDs(animated: Bool) {
+        guard nudgePanel != nil || prayerNudgePanel != nil else { return }
+        let targetScreen = screenUnderMouseOrMain()
+        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let edgeMargin: CGFloat = 20
+        let stackGap: CGFloat = 12
+        let tokenSize = CollapsibleHUDFrame<EmptyView>.collapsedTokenSize
+
+        var nextBottomY = visibleFrame.minY + edgeMargin
+        var updates: [(NudgePanel, NSRect)] = []
+
+        if let panel = nudgePanel {
+            let targetSize = isNudgeCollapsed
+                ? NSSize(width: tokenSize, height: tokenSize)
+                : nudgeExpandedSize
+            let frame = NSRect(
+                x: visibleFrame.maxX - targetSize.width - edgeMargin,
+                y: nextBottomY,
+                width: targetSize.width,
+                height: targetSize.height
+            )
+            updates.append((panel, frame))
+            nextBottomY = frame.maxY + stackGap
+        }
+
+        if let panel = prayerNudgePanel {
+            let targetSize = isPrayerCollapsed
+                ? NSSize(width: tokenSize, height: tokenSize)
+                : prayerExpandedSize
+            let frame = NSRect(
+                x: visibleFrame.maxX - targetSize.width - edgeMargin,
+                y: nextBottomY,
+                width: targetSize.width,
+                height: targetSize.height
+            )
+            updates.append((panel, frame))
+        }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animated && !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                for (panel, frame) in updates {
+                    panel.animator().setFrame(frame, display: true)
+                    panel.contentView?.frame = NSRect(origin: .zero, size: frame.size)
+                }
+            }
+        } else {
+            for (panel, frame) in updates {
+                panel.setFrame(frame, display: true)
+                panel.contentView?.frame = NSRect(origin: .zero, size: frame.size)
+            }
+        }
     }
 
     private func makeFloatingPanel<Content: View>(
@@ -600,13 +699,14 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
         width: CGFloat,
         minHeight: CGFloat,
         bottomAnchorY: CGFloat?
-    ) -> NudgePanel {
+    ) -> (panel: NudgePanel, expandedSize: NSSize) {
         let hostingView = PassthroughHostingView(rootView: rootView)
         // Measure intrinsic height at the exact fixed width so multi-line text never clips bottom actions.
         hostingView.frame = NSRect(x: 0, y: 0, width: width, height: 600)
         hostingView.layoutSubtreeIfNeeded()
         let fittedHeight = hostingView.fittingSize.height
         let height = ceil(max(minHeight, fittedHeight))
+        let expandedSize = NSSize(width: width, height: height)
 
         let targetScreen = screenUnderMouseOrMain()
         let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
@@ -643,7 +743,7 @@ final class WindowManager: NSObject, NSPopoverDelegate, NSWindowDelegate {
             }
         }
 
-        return panel
+        return (panel, expandedSize)
     }
 
     // MARK: - Full-Screen Overlay Windows

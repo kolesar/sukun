@@ -18,15 +18,15 @@ struct AboutTabView: View {
 
     private var shortcutRows: [(keys: String, description: String)] {
         [
-            ("⌃⌥B", loc.t("general.shortcut", fallback: "Global shortcut — start or close break from anywhere")),
+            ("⌃⌥B", loc.t("about.shortcutGlobalBreak", fallback: "Start or dismiss a break from any app")),
             ("Space", "\(loc.t("common.pause", fallback: "Pause")) / \(loc.t("common.resume", fallback: "Resume"))"),
             ("↩", loc.t("tray.breakCompleteTitle", fallback: "Complete break")),
             ("N", loc.t("tooltip.swap", fallback: "Try a different exercise")),
             ("S", "\(loc.t("hud.snooze", fallback: "Snooze")) · \(loc.t("hud.snooze5", fallback: "5 min"))"),
             ("B", loc.t("sound.cadence", fallback: "Switch breath cadence")),
             ("D", loc.t("prayerPage.showDhikr", fallback: "Toggle Dhikr card")),
-            ("Z", "Next Dhikr"),
-            ("M", "Mute / unmute break audio"),
+            ("Z", loc.t("about.shortcutNextDhikr", fallback: "Next Dhikr")),
+            ("M", loc.t("about.shortcutMuteAudio", fallback: "Mute / unmute break audio")),
             ("Esc", loc.t("tooltip.skipEsc", fallback: "Close overlay (Esc)"))
         ]
     }
@@ -72,7 +72,7 @@ struct AboutTabView: View {
             // Software Updates (GitHub Releases, zero-dependency, SHA-256 + Ed25519 verified)
             softwareUpdatesCard
 
-            // What it does & On-device Apple FoundationModels
+            // What it does & Native macOS Architecture
             SukunCard {
                 SukunEyebrow(text: loc.t("about.whatItDoes", fallback: "WHAT IT DOES"))
                 Text(loc.t("about.whatItDoesBody1", fallback: "Sukun watches for signs of a long unbroken sitting bout and offers a calm two-step break: a small floating card first, and an optional full-screen breathing overlay. It rotates body regions, respects flow, and never guilts a missed day."))
@@ -83,20 +83,25 @@ struct AboutTabView: View {
                     .font(SukunType.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Native macOS SwiftUI + Liquid Glass architecture powered by Apple's on-device FoundationModels Break Coach with deterministic offline fallback.")
+                Text(loc.t("about.windowsPortBody", fallback: "Built natively for macOS with SwiftUI, Liquid Glass, AppKit, EventKit, CoreAudio/CoreMediaIO, and Apple on-device FoundationModels—privacy-first, zero Electron, and zero telemetry."))
                     .font(SukunType.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(loc.t("coach.localesFolderHint", fallback: "Community locale overrides: ~/Library/Application Support/Sukun/locales/"))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             // Privacy
             SukunCard {
                 SukunEyebrow(text: loc.t("about.privacy", fallback: "PRIVACY"))
-                Text("Everything learned stays locally on your Mac in UserDefaults and macOS Keychain. Sukun never takes screenshots, never records audio, never inspects window titles, and never uploads usage telemetry. Prayer completions remain strictly private and local.")
+                Text(loc.t("about.privacyBody", fallback: "Everything learned stays locally on your Mac in UserDefaults and macOS Keychain. Sukun never takes screenshots, never inspects window titles, never records audio, and never uploads usage telemetry. Prayer completions remain strictly private and local."))
                     .font(SukunType.body)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Network access happens only for optional prayer schedules, optional calendar integrations, or checking GitHub Releases for app updates (which you can disable above).")
+                Text(loc.t("about.privacyBody2", fallback: "Network access happens only for optional prayer schedules, optional calendar integrations, or checking GitHub Releases for app updates (which you can disable above)."))
                     .font(SukunType.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -104,7 +109,7 @@ struct AboutTabView: View {
 
             // Keyboard Shortcuts
             SukunCard {
-                SukunEyebrow(text: "KEYBOARD SHORTCUTS")
+                SukunEyebrow(text: loc.t("about.shortcutsTitle", fallback: "Keyboard Shortcuts").uppercased())
                 VStack(alignment: .leading, spacing: SukunSpace.sm) {
                     ForEach(shortcutRows, id: \.keys) { row in
                         HStack(spacing: SukunSpace.md) {
@@ -139,16 +144,16 @@ struct AboutTabView: View {
     private var softwareUpdatesCard: some View {
         SukunCard(accentColor: updates.availableUpdate != nil ? .orange : nil) {
             HStack(alignment: .center) {
-                SukunEyebrow(text: "SOFTWARE UPDATES")
+                SukunEyebrow(text: loc.t("about.softwareUpdates", fallback: "SOFTWARE UPDATES"))
                 Spacer()
                 if let update = updates.availableUpdate {
-                    SukunBadge(text: "\(update.displayVersion) ready", symbol: "arrow.down.circle.fill", tint: .orange)
+                    SukunBadge(text: "\(update.displayVersion)", symbol: "arrow.down.circle.fill", tint: .orange)
                 }
             }
 
             SukunSettingRow(
-                title: "Check for GitHub releases automatically",
-                subtitle: "Quietly checks once every 24 hours and notifies you only outside calls, Focus mode, and active breaks."
+                title: loc.t("about.autoCheckUpdates", fallback: "Check for GitHub releases automatically"),
+                subtitle: loc.t("about.autoCheckUpdatesSub", fallback: "Quietly checks once every 24 hours and notifies you only outside calls, Focus mode, and active breaks.")
             ) {
                 Toggle("", isOn: coordinator.binding(\.autoCheckForUpdates))
                     .toggleStyle(.switch)
@@ -180,20 +185,20 @@ struct AboutTabView: View {
         case .idle:
             HStack(spacing: SukunSpace.sm) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Installed version: v\(updates.currentVersion.description)")
+                    Text("v\(updates.currentVersion.description)")
                         .font(SukunType.bodyMedium)
                     if let last = updates.lastCheckedDate {
-                        Text("Last checked \(last.formatted(date: .abbreviated, time: .shortened))")
+                        Text(last.formatted(date: .abbreviated, time: .shortened))
                             .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Updates are delivered directly from GitHub Releases with SHA-256 verification.")
+                        Text("GitHub Releases · SHA-256")
                             .font(SukunType.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Button("Check for Updates") {
+                Button(loc.t("about.checkForUpdates", fallback: "Check for Updates")) {
                     Task { await coordinator.checkForUpdatesNow() }
                 }
                 .buttonStyle(.bordered)
@@ -203,7 +208,7 @@ struct AboutTabView: View {
             HStack(spacing: SukunSpace.sm) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Checking GitHub Releases…")
+                Text(loc.t("about.checkingUpdates", fallback: "Checking GitHub Releases…"))
                     .font(SukunType.body)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -215,14 +220,14 @@ struct AboutTabView: View {
                     .foregroundStyle(.green)
                     .font(.system(size: 16))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Sukun is up to date (v\(updates.currentVersion.description))")
+                    Text(loc.f("about.upToDate", updates.currentVersion.description, fallback: "Sukun is up to date (v\(updates.currentVersion.description))"))
                         .font(SukunType.bodyMedium)
-                    Text("Checked \(checkedAt.formatted(date: .abbreviated, time: .shortened))")
+                    Text(checkedAt.formatted(date: .abbreviated, time: .shortened))
                         .font(SukunType.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Check Again") {
+                Button(loc.t("about.checkAgain", fallback: "Check Again")) {
                     Task { await coordinator.checkForUpdatesNow() }
                 }
                 .buttonStyle(.bordered)
@@ -231,9 +236,9 @@ struct AboutTabView: View {
         case .available(let update):
             VStack(alignment: .leading, spacing: SukunSpace.sm) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Sukun \(update.displayVersion) is available")
+                    Text(loc.f("about.updateAvailable", update.displayVersion, fallback: "Sukun \(update.displayVersion) is available"))
                         .font(SukunType.cardTitle)
-                    Text("(current: v\(updates.currentVersion.description))")
+                    Text("(v\(updates.currentVersion.description))")
                         .font(SukunType.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -266,46 +271,39 @@ struct AboutTabView: View {
 
                 HStack(spacing: SukunSpace.sm) {
                     if updates.installCapability.canInstallInPlace {
-                        Button("Download & Install") {
+                        Button(loc.t("about.downloadInstall", fallback: "Download & Install")) {
                             Task { await updates.downloadAndInstallAvailableUpdate(autoRelaunch: false) }
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                     } else {
-                        Button("Download from GitHub") {
+                        Button(loc.t("about.downloadGitHub", fallback: "Download from GitHub")) {
                             updates.openReleasePage()
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                     }
 
-                    Button("Release Notes") {
+                    Button(loc.t("about.releaseNotes", fallback: "Release Notes")) {
                         updates.openReleasePage()
                     }
                     .buttonStyle(.bordered)
 
                     Spacer()
 
-                    Button("Skip Version") {
+                    Button(loc.t("about.skipVersion", fallback: "Skip Version")) {
                         updates.skipAvailableUpdate()
                     }
                     .buttonStyle(.plain)
                     .font(SukunType.caption)
                     .foregroundStyle(.secondary)
                 }
-
-                if updates.installCapability.canInstallInPlace {
-                    Text("Community open-source build: macOS may ask to re-confirm Calendar or Focus permissions once after updating.")
-                        .font(SukunType.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
 
         case .downloading(let update, let progress):
             VStack(alignment: .leading, spacing: SukunSpace.xs) {
                 HStack {
-                    Text("Downloading Sukun \(update.displayVersion)…")
+                    Text("\(loc.t("about.downloadInstall", fallback: "Downloading")) \(update.displayVersion)…")
                         .font(SukunType.bodyMedium)
                     Spacer()
                     Text("\(Int((progress * 100).rounded()))%")
@@ -320,7 +318,7 @@ struct AboutTabView: View {
             HStack(spacing: SukunSpace.sm) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Verifying cryptographic checksum & signature for \(update.displayVersion)…")
+                Text("SHA-256 · \(update.displayVersion)…")
                     .font(SukunType.body)
                     .foregroundStyle(.secondary)
             }
@@ -329,7 +327,7 @@ struct AboutTabView: View {
             HStack(spacing: SukunSpace.sm) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Installing Sukun \(update.displayVersion) atomically…")
+                Text("\(update.displayVersion)…")
                     .font(SukunType.body)
                     .foregroundStyle(.secondary)
             }
@@ -340,14 +338,14 @@ struct AboutTabView: View {
                     .foregroundStyle(.green)
                     .font(.system(size: 18))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Sukun \(update.displayVersion) is installed and ready")
+                    Text(loc.f("about.readyToRelaunch", update.displayVersion, fallback: "Sukun \(update.displayVersion) is installed and ready"))
                         .font(SukunType.bodyMedium)
-                    Text("Restart Sukun to switch to the new version.")
+                    Text(loc.t("about.restartSubtitle", fallback: "Restart Sukun to switch to the new version."))
                         .font(SukunType.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Restart & Apply") {
+                Button(loc.t("about.restartApply", fallback: "Restart & Apply")) {
                     updates.relaunchUpdatedApp()
                 }
                 .buttonStyle(.borderedProminent)
@@ -366,11 +364,11 @@ struct AboutTabView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: SukunSpace.sm) {
-                    Button("Try Again") {
+                    Button(loc.t("about.tryAgain", fallback: "Try Again")) {
                         Task { await coordinator.checkForUpdatesNow() }
                     }
                     .buttonStyle(.bordered)
-                    Button("Open GitHub Releases") {
+                    Button(loc.t("about.openReleases", fallback: "Open GitHub Releases")) {
                         updates.openReleasePage()
                     }
                     .buttonStyle(.bordered)
